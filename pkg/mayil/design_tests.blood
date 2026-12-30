@@ -1,0 +1,144 @@
+/// Unit tests for Material 3, Cupertino, Glass/ReduceTransparency, and Adaptive dispatch.
+namespace mayil
+
+priv fn count_pixel_diffs(a: Canvas, b: Canvas) -> u64 {
+    let n = a.pixels.len()
+    let diffs: u64 = 0
+    for i in 0..n {
+        if a.pixels[i] != b.pixels[i] { diffs += 1 }
+    }
+    diffs
+}
+
+test "M3 tonal palette enforces WCAG >= 4.5 across light, dark, and high contrast" {
+    let seeds = [
+        Rgba.rgb(103u8, 80u8, 164u8),
+        Rgba.rgb(255u8, 230u8, 40u8),
+        Rgba.rgb(10u8, 30u8, 80u8),
+    ]
+    for seed in seeds {
+        let light = M3Palette.from_seed(seed, .Light, false)
+        assert wcag_contrast(light.on_primary, light.primary) >= 4.5
+        assert wcag_contrast(light.on_primary_container, light.primary_container) >= 4.5
+        assert wcag_contrast(light.on_surface, light.surface) >= 4.5
+        assert wcag_contrast(light.on_surface_variant, light.surface_container_high) >= 4.5
+
+        let dark = M3Palette.from_seed(seed, .Dark, false)
+        assert wcag_contrast(dark.on_primary, dark.primary) >= 4.5
+        assert wcag_contrast(dark.on_primary_container, dark.primary_container) >= 4.5
+        assert wcag_contrast(dark.on_surface, dark.surface) >= 4.5
+        assert wcag_contrast(dark.on_surface_variant, dark.surface_container_high) >= 4.5
+
+        let hc_light = M3Palette.from_seed(seed, .Light, true)
+        assert wcag_contrast(hc_light.on_primary, hc_light.primary) >= 7.0
+        assert wcag_contrast(hc_light.on_surface, hc_light.surface) >= 7.0
+
+        let hc_dark = M3Palette.from_seed(seed, .Dark, true)
+        assert wcag_contrast(hc_dark.on_primary, hc_dark.primary) >= 7.0
+        assert wcag_contrast(hc_dark.on_surface, hc_dark.surface) >= 7.0
+    }
+}
+
+test "Cupertino palette enforces WCAG contrast in light, dark, and high contrast" {
+    let light = CupertinoPalette.for_brightness(.Light, false)
+    assert wcag_contrast(light.on_accent, light.accent) >= 4.5
+    assert wcag_contrast(light.label, light.surface) >= 4.5
+    assert wcag_contrast(light.secondary_label, light.secondary_surface) >= 4.5
+    assert light.accent != light.green
+
+    let dark = CupertinoPalette.for_brightness(.Dark, false)
+    assert wcag_contrast(dark.on_accent, dark.accent) >= 4.5
+    assert wcag_contrast(dark.label, dark.secondary_surface) >= 4.5
+    assert wcag_contrast(dark.secondary_label, dark.surface) >= 4.5
+    assert dark.bg != light.bg
+
+    let hc_dark = CupertinoPalette.for_brightness(.Dark, true)
+    assert wcag_contrast(hc_dark.label, hc_dark.secondary_surface) >= 7.0
+    assert wcag_contrast(hc_dark.on_accent, hc_dark.accent) >= 7.0
+}
+
+test "Glass vs ReduceTransparency produces distinct pixels" {
+    let glass_canvas = Canvas.new(180u32, 100u32, BLACK) catch { _ => { assert false; return } }
+    let solid_canvas = Canvas.new(180u32, 100u32, BLACK) catch { _ => { assert false; return } }
+    let backdrop = Rect { x: 0, y: 0, w: 180u32, h: 100u32 }
+    glass_canvas.fill_gradient_v(backdrop, Rgba.rgb(255u8, 60u8, 120u8), Rgba.rgb(30u8, 140u8, 255u8))
+    solid_canvas.fill_gradient_v(backdrop, Rgba.rgb(255u8, 60u8, 120u8), Rgba.rgb(30u8, 140u8, 255u8))
+
+    let card_rect = Rect { x: 20, y: 16, w: 140u32, h: 68u32 }
+    let glass_ctx = MayilContext {
+        platform: .Cupertino
+        brightness: .Dark
+        surface: .Glass
+        a11y: Accessibility { reduce_transparency: false }
+    }
+    let rt_ctx = MayilContext {
+        platform: .Cupertino
+        brightness: .Dark
+        surface: .Glass
+        a11y: Accessibility { reduce_transparency: true }
+    }
+    let _ = draw_cupertino_card(mut glass_canvas, glass_ctx, card_rect, "HELLO", "GLASS")
+    let _ = draw_cupertino_card(mut solid_canvas, rt_ctx, card_rect, "HELLO", "GLASS")
+    assert count_pixel_diffs(glass_canvas, solid_canvas) > 500
+}
+
+test "Nested card returns glass_depth 1 and propagates depth to child semantics" {
+    let c = Canvas.new(240u32, 140u32, Rgba.rgb(18u8, 20u8, 30u8)) catch { _ => { assert false; return } }
+    let ctx = MayilContext { platform: .Material, brightness: .Dark, surface: .Glass }
+    let outer = draw_m3_card(mut c, ctx, Rect { x: 10, y: 10, w: 220u32, h: 120u32 }, "CARD", "NESTED", .Elevated)
+    assert outer.glass_depth == 1u32
+    draw_m3_button(mut c, outer, Rect { x: 24, y: 66, w: 110u32, h: 36u32 }, "OK", .Filled)
+    assert c.semantics.len() == 2
+    assert c.semantics[0].depth == 0u32
+    assert c.semantics[1].depth == 1u32
+
+    let cup_ctx = MayilContext { platform: .Cupertino, brightness: .Light, surface: .Glass }
+    let cup_inner = draw_cupertino_card(mut c, cup_ctx, Rect { x: 10, y: 10, w: 180u32, h: 80u32 }, "IOS", "GLASS")
+    assert cup_inner.glass_depth == 1u32
+}
+
+test "Adaptive dispatch emits distinct Material vs Cupertino semantics" {
+    let m_canvas = Canvas.new(220u32, 140u32, BLACK) catch { _ => { assert false; return } }
+    let c_canvas = Canvas.new(220u32, 140u32, BLACK) catch { _ => { assert false; return } }
+    let m_ctx = MayilContext { platform: .Material, brightness: .Dark, surface: .Solid }
+    let c_ctx = MayilContext { platform: .Cupertino, brightness: .Dark, surface: .Solid }
+
+    let inner_m = draw_adaptive_card(mut m_canvas, m_ctx, Rect { x: 10, y: 10, w: 200u32, h: 60u32 }, "T", "S")
+    draw_adaptive_button(mut m_canvas, inner_m, Rect { x: 10, y: 80, w: 100u32, h: 36u32 }, "GO", true)
+    draw_adaptive_switch(mut m_canvas, m_ctx, Rect { x: 120, y: 80, w: 80u32, h: 32u32 }, true, "ON")
+
+    let inner_c = draw_adaptive_card(mut c_canvas, c_ctx, Rect { x: 10, y: 10, w: 200u32, h: 60u32 }, "T", "S")
+    draw_adaptive_button(mut c_canvas, inner_c, Rect { x: 10, y: 80, w: 100u32, h: 36u32 }, "GO", true)
+    draw_adaptive_switch(mut c_canvas, c_ctx, Rect { x: 120, y: 80, w: 80u32, h: 32u32 }, true, "ON")
+
+    assert m_canvas.semantics[0].role == "m3.card"
+    assert m_canvas.semantics[1].role == "m3.button"
+    assert m_canvas.semantics[2].role == "m3.switch"
+    assert c_canvas.semantics[0].role == "cupertino.card"
+    assert c_canvas.semantics[1].role == "cupertino.button"
+    assert c_canvas.semantics[2].role == "cupertino.switch"
+}
+
+test "M3 and Cupertino widgets render and encode valid PNG" {
+    let c = Canvas.new(320u32, 240u32, Rgba.rgb(16u8, 18u8, 28u8)) catch { _ => { assert false; return } }
+    let ctx = MayilContext { platform: .Material, brightness: .Dark, surface: .Glass }
+    let nav_items: [str] = ["HOME", "PLAY", "SET"]
+    draw_m3_chip(mut c, ctx, Rect { x: 10, y: 10, w: 72u32, h: 28u32 }, "TAG", true)
+    draw_m3_fab(mut c, ctx, Rect { x: 256, y: 140, w: 48u32, h: 48u32 }, "+", "ADD")
+    draw_m3_slider(mut c, ctx, Rect { x: 10, y: 50, w: 180u32, h: 28u32 }, 0.6f32, "VOL")
+    draw_m3_progress_linear(mut c, ctx, Rect { x: 10, y: 88, w: 180u32, h: 8u32 }, 0.45f32)
+    draw_m3_progress_circular(mut c, ctx, 240.0f32, 60.0f32, 20.0f32, 0.75f32)
+    draw_m3_text_field(mut c, ctx, Rect { x: 10, y: 106, w: 180u32, h: 40u32 }, "NAME", "MAYIL", true)
+    draw_m3_nav_bar(mut c, ctx, Rect { x: 0, y: 196, w: 320u32, h: 44u32 }, nav_items, 1)
+
+    let cup_ctx = MayilContext { platform: .Cupertino, brightness: .Dark, surface: .Glass }
+    let seg_labels: [str] = ["DAY", "WK", "MO"]
+    draw_cupertino_segmented(mut c, cup_ctx, Rect { x: 10, y: 154, w: 180u32, h: 32u32 }, seg_labels, 1)
+
+    let png = c.encode_png() catch { _ => { assert false; return } }
+    assert png.len() > 100
+    assert png[0] == 137u8
+    assert png[1] == 80u8
+    assert png[2] == 78u8
+    assert png[3] == 71u8
+}

@@ -1,0 +1,306 @@
+/// Unit tests for Figma-to-Mayil JSON parsing, widget inference, codegen, and rendering.
+namespace mayil
+
+priv fn sample_rest_figma_json() -> str {
+    r#"{
+      "name": "Mayil AI Assistant",
+      "document": {
+        "id": "0:0",
+        "name": "Document",
+        "type": "DOCUMENT",
+        "children": [
+          {
+            "id": "0:1",
+            "name": "Mobile Screens",
+            "type": "CANVAS",
+            "children": [
+              {
+                "id": "1:1",
+                "name": "AI Assistant Screen",
+                "type": "FRAME",
+                "absoluteBoundingBox": { "x": 100, "y": 50, "width": 390, "height": 844 },
+                "fills": [
+                  { "type": "SOLID", "visible": true, "opacity": 1.0, "color": { "r": 0.043, "g": 0.063, "b": 0.125, "a": 1.0 } }
+                ],
+                "cornerRadius": 40,
+                "children": [
+                  {
+                    "id": "1:2",
+                    "name": "Ambient Glow Indigo",
+                    "type": "ELLIPSE",
+                    "absoluteBoundingBox": { "x": 60, "y": 140, "width": 240, "height": 240 },
+                    "fills": [
+                      { "type": "SOLID", "visible": true, "opacity": 0.5, "color": { "r": 0.45, "g": 0.28, "b": 0.96, "a": 1.0 } }
+                    ]
+                  },
+                  {
+                    "id": "1:5",
+                    "name": "Dynamic Island",
+                    "type": "FRAME",
+                    "absoluteBoundingBox": { "x": 183, "y": 64, "width": 224, "height": 38 },
+                    "cornerRadius": 19,
+                    "children": []
+                  },
+                  {
+                    "id": "1:6",
+                    "name": "Glass Card",
+                    "type": "FRAME",
+                    "absoluteBoundingBox": { "x": 120, "y": 148, "width": 350, "height": 216 },
+                    "cornerRadius": 24,
+                    "fills": [
+                      { "type": "SOLID", "visible": true, "opacity": 0.4, "color": { "r": 0.14, "g": 0.16, "b": 0.26, "a": 1.0 } }
+                    ],
+                    "strokes": [
+                      { "type": "SOLID", "visible": true, "opacity": 0.5, "color": { "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 } }
+                    ],
+                    "effects": [
+                      { "type": "BACKGROUND_BLUR", "radius": 24, "visible": true }
+                    ],
+                    "children": [
+                      {
+                        "id": "1:7",
+                        "name": "Assistant Title",
+                        "type": "TEXT",
+                        "characters": "MAYIL \"AI\" $1",
+                        "style": { "fontSize": 24 },
+                        "absoluteBoundingBox": { "x": 144, "y": 176, "width": 180, "height": 28 },
+                        "fills": [
+                          { "type": "SOLID", "visible": true, "opacity": 1.0, "color": { "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 } }
+                        ]
+                      },
+                      {
+                        "id": "1:8",
+                        "name": "AI Thinking",
+                        "type": "FRAME",
+                        "characters": "THINKING",
+                        "absoluteBoundingBox": { "x": 144, "y": 218, "width": 302, "height": 40 },
+                        "children": []
+                      },
+                      {
+                        "id": "1:9",
+                        "name": "Run Button",
+                        "type": "FRAME",
+                        "characters": "RUN",
+                        "absoluteBoundingBox": { "x": 144, "y": 288, "width": 160, "height": 44 },
+                        "cornerRadius": 22,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "id": "1:10",
+                    "name": "Prompt Input",
+                    "type": "FRAME",
+                    "characters": "Describe a screen...",
+                    "absoluteBoundingBox": { "x": 120, "y": 392, "width": 350, "height": 54 },
+                    "children": []
+                  },
+                  {
+                    "id": "1:11",
+                    "name": "Liquid Glass Switch",
+                    "type": "FRAME",
+                    "characters": "LIQUID GLASS",
+                    "absoluteBoundingBox": { "x": 120, "y": 472, "width": 350, "height": 42 },
+                    "children": []
+                  },
+                  {
+                    "id": "1:12",
+                    "name": "Blur Slider",
+                    "type": "FRAME",
+                    "characters": "BLUR",
+                    "absoluteBoundingBox": { "x": 120, "y": 534, "width": 350, "height": 42 },
+                    "children": []
+                  },
+                  {
+                    "id": "1:13",
+                    "name": "GLASS Tag Chip",
+                    "type": "FRAME",
+                    "characters": "GLASS",
+                    "absoluteBoundingBox": { "x": 120, "y": 604, "width": 100, "height": 34 },
+                    "children": []
+                  },
+                  {
+                    "id": "1:16",
+                    "name": "Hidden Debug Layer",
+                    "type": "RECTANGLE",
+                    "visible": false,
+                    "absoluteBoundingBox": { "x": 120, "y": 660, "width": 120, "height": 30 },
+                    "children": []
+                  },
+                  {
+                    "id": "1:17",
+                    "name": "Tab Bar",
+                    "type": "FRAME",
+                    "absoluteBoundingBox": { "x": 100, "y": 814, "width": 390, "height": 80 },
+                    "children": [
+                      { "id": "1:18", "name": "Home", "type": "TEXT", "characters": "HOME", "absoluteBoundingBox": { "x": 120, "y": 844, "width": 60, "height": 18 } },
+                      { "id": "1:19", "name": "Export", "type": "TEXT", "characters": "EXPORT", "absoluteBoundingBox": { "x": 370, "y": 844, "width": 70, "height": 18 } }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }"#
+}
+
+priv fn make_node(name: str, node_type: str, blur: bool) -> FigmaNode {
+    FigmaNode {
+        id: "n:1"
+        name: name.clone()
+        node_type: node_type.clone()
+        bounds: Rect { x: 0, y: 0, w: 100u32, h: 40u32 }
+        fill: .None
+        stroke: .None
+        corner_radius: 0.0f32
+        has_background_blur: blur
+        text: .None
+        font_size: 14.0f32
+        children: []
+    }
+}
+
+test "parse_figma_json handles REST file JSON, /nodes JSON, and direct FRAME JSON" {
+    let rest = parse_figma_json(sample_rest_figma_json()) catch { _ => { assert false; return } }
+    assert rest.bounds.x == 0
+    assert rest.bounds.y == 0
+    assert rest.bounds.w == 390u32
+    assert rest.bounds.h == 844u32
+    assert rest.corner_radius == 40.0f32
+    // Hidden Debug Layer must be skipped: 8 visible children total.
+    assert rest.children.len() == 8
+
+    // Coordinate normalization relative to (100, 50)
+    let island = rest.children[1]
+    assert island.name == "Dynamic Island"
+    assert island.bounds.x == 83
+    assert island.bounds.y == 14
+
+    // Glass card blur, stroke, fill opacity multiplication, and nested children
+    let card = rest.children[2]
+    assert card.has_background_blur
+    assert card.bounds.x == 20
+    assert card.bounds.y == 98
+    assert card.stroke is .Some(_)
+    if card.fill is .Some(f) {
+        assert f.a == 102u8
+    } else {
+        assert false
+    }
+    assert card.children.len() == 3
+    let title = card.children[0]
+    assert title.font_size == 24.0f32
+    assert title.text == .Some("MAYIL \"AI\" $1")
+
+    // Direct FRAME JSON
+    let direct_json = r#"{
+      "id": "9:1",
+      "name": "Root",
+      "type": "FRAME",
+      "absoluteBoundingBox": { "x": 500, "y": 200, "width": 200, "height": 120 },
+      "effects": [{ "type": "BACKGROUND_BLUR", "radius": 16, "visible": false }],
+      "children": [
+        { "id": "9:2", "name": "CTA", "type": "FRAME", "absoluteBoundingBox": { "x": 520, "y": 230, "width": 100, "height": 36 } }
+      ]
+    }"#
+    let direct = parse_figma_json(direct_json) catch { _ => { assert false; return } }
+    assert direct.bounds.x == 0
+    assert direct.bounds.y == 0
+    assert !direct.has_background_blur
+    assert direct.children[0].bounds.x == 20
+    assert direct.children[0].bounds.y == 30
+
+    // /nodes API JSON
+    let nodes_json = r#"{
+      "nodes": {
+        "42:1": {
+          "document": {
+            "id": "42:1",
+            "name": "Node Frame",
+            "type": "FRAME",
+            "absoluteBoundingBox": { "x": 10, "y": 20, "width": 120, "height": 60 },
+            "children": []
+          }
+        }
+      }
+    }"#
+    let from_nodes = parse_figma_json(nodes_json) catch { _ => { assert false; return } }
+    assert from_nodes.id == "42:1"
+    assert from_nodes.bounds.x == 0
+    assert from_nodes.bounds.y == 0
+}
+
+test "parse_figma_json rejects invalid JSON" {
+    assert (try parse_figma_json("{ not valid json")).is_err()
+}
+
+test "infer_figma_widget classifies all widget kinds accurately" {
+    assert infer_figma_widget(make_node("Dynamic Island", "FRAME", false)) == .DynamicIsland
+    assert infer_figma_widget(make_node("AI Thinking Status", "FRAME", false)) == .AiStatus
+    assert infer_figma_widget(make_node("Agent Pill", "FRAME", false)) == .AiStatus
+    assert infer_figma_widget(make_node("Primary Button", "FRAME", false)) == .Button
+    assert infer_figma_widget(make_node("CTA", "FRAME", false)) == .Button
+    assert infer_figma_widget(make_node("Liquid Glass Switch", "FRAME", false)) == .Switch
+    assert infer_figma_widget(make_node("Dark Toggle", "FRAME", false)) == .Switch
+    assert infer_figma_widget(make_node("Blur Slider", "FRAME", false)) == .Slider
+    assert infer_figma_widget(make_node("Prompt Input", "FRAME", false)) == .TextField
+    assert infer_figma_widget(make_node("Search Bar", "FRAME", false)) == .TextField
+    assert infer_figma_widget(make_node("Tag Chip", "FRAME", false)) == .Chip
+    assert infer_figma_widget(make_node("Tab Bar", "FRAME", false)) == .NavBar
+    assert infer_figma_widget(make_node("Surface", "FRAME", true)) == .GlassCard
+    assert infer_figma_widget(make_node("Info Panel", "FRAME", false)) == .Card
+    assert infer_figma_widget(make_node("Heading", "TEXT", false)) == .Label
+    assert infer_figma_widget(make_node("Glow", "ELLIPSE", false)) == .Circle
+    assert infer_figma_widget(make_node("Divider", "RECTANGLE", false)) == .Shape
+}
+
+test "figma_to_blood_code emits valid-looking Blood code with mayil calls and escaping" {
+    let code = figma_to_blood_code(sample_rest_figma_json(), "draw_ai_assistant", .Cupertino, .Glass) catch {
+        _ => { assert false; return }
+    }
+    assert code.contains("pub fn draw_ai_assistant(mut c: mayil.Canvas, ctx: mayil.MayilContext)")
+    assert code.contains("mayil.Platform.Cupertino")
+    assert code.contains("mayil.SurfaceStyle.Glass")
+    assert code.contains("mayil.draw_dynamic_island(")
+    assert code.contains("mayil.draw_glass_surface(")
+    assert code.contains(".deeper_glass()")
+    assert code.contains("mayil.draw_ai_indicator(")
+    assert code.contains("mayil.draw_adaptive_button(")
+    assert code.contains("mayil.draw_adaptive_text_field(")
+    assert code.contains("mayil.draw_adaptive_switch(")
+    assert code.contains("mayil.draw_adaptive_slider(")
+    assert code.contains("mayil.draw_m3_chip(")
+    assert code.contains("mayil.draw_adaptive_nav_bar(")
+    // Special chars inside TEXT node must be escaped for Blood string literals.
+    assert code.contains("\\\"AI\\\" \\$1")
+    // Hidden layer must not be emitted.
+    assert !code.contains("Hidden Debug Layer")
+}
+
+test "render_figma_json produces non-empty PNG and semantic tree" {
+    let ctx = MayilContext { platform: .Cupertino, brightness: .Dark, surface: .Glass, clock_ms: 1200 }
+    let canvas = render_figma_json(sample_rest_figma_json(), ctx) catch { _ => { assert false; return } }
+    assert canvas.width == 390u32
+    assert canvas.height == 844u32
+
+    let png = canvas.encode_png() catch { _ => { assert false; return } }
+    assert png.len() > 200
+    assert png[0] == 0x89u8
+    assert png[1] == 0x50u8
+    assert png[2] == 0x4Eu8
+    assert png[3] == 0x47u8
+
+    let sem = canvas.dump_semantics()
+    assert sem.contains("screen \"AI Assistant Screen\"")
+    assert sem.contains("dynamic_island")
+    assert sem.contains("figma.glass_card \"Glass Card\"")
+    assert sem.contains("ai_status \"THINKING\"")
+    assert sem.contains("  cupertino.button \"RUN\"")
+    assert sem.contains("cupertino.switch")
+    assert sem.contains("cupertino.slider")
+    assert sem.contains("m3.chip \"GLASS\"")
+    assert sem.contains("cupertino.tab_bar")
+    assert !sem.contains("Hidden Debug Layer")
+}

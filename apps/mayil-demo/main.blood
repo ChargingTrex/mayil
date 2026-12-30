@@ -1,0 +1,441 @@
+/// `mayil-demo`: headless phone renderer, semantic-tree dumper, AI catalog CLI,
+/// SVG icon gallery exporter, i18n showcase, and Figma-to-Blood codegen/renderer.
+namespace mayil_demo
+
+priv const PHONE_W: u32 = 390u32
+priv const PHONE_H: u32 = 844u32
+priv const MAX_JSON_BYTES: u64 = 16_000_000
+
+priv const SAMPLE_SVG: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#ffffff\"/><path d=\"M8 12.5 L11 15.5 L16.5 9\" stroke=\"#000000\" stroke-width=\"2.2\" fill=\"none\" stroke-linecap=\"round\"/></svg>"
+
+priv const HELP: str = r#"mayil-demo — headless renderer, catalog & Figma-to-Blood CLI for `mayil`.
+
+Usage:
+  mayil-demo render [OPTIONS] -o OUT.png
+  mayil-demo render-i18n [--surface solid|glass] [--theme light|dark] -o OUT.png
+  mayil-demo semantics [OPTIONS]
+  mayil-demo catalog [--json] [--layer NAME] [--search QUERY]
+  mayil-demo icons [--json]
+  mayil-demo i18n [--json]
+  mayil-demo figma FILE.json [--platform material|cupertino] [--surface solid|glass] [--theme light|dark] [--fn NAME] [--out-code OUT.blood] [--render OUT.png]
+
+Options:
+  --platform material|cupertino   design language (default: material)
+  --surface solid|glass           surface style (default: glass)
+  --theme light|dark              brightness (default: dark)
+  --island hidden|minimal|compact|expanded   Dynamic Island state (default: compact)
+  --island-style oled|glass|liquid           Dynamic Island surface (default: liquid)
+  --ai thinking|searching|tool|streaming|verifying|done|error
+  --t-ms N                        deterministic animation clock in ms (default: 420)
+  --reduce-transparency           swap all Glass surfaces to solid fallbacks
+  --reduce-motion                 freeze animations & AI indicators on poster frame
+  --high-contrast                 enable high-contrast palettes & borders
+  --json                          emit machine-readable JSON (catalog/icons/i18n)
+  --layer NAME                    filter catalog by layer (material/cupertino/glass/island/media/i18n/figma)
+  --search QUERY                  case-insensitive search query (catalog)
+  --fn NAME                       generated Blood function name (figma, default: render_figma_screen)
+  --out-code PATH                 write generated Blood code to PATH (figma)
+  --render PATH                   render parsed Figma JSON straight to PNG (figma)
+  -o PATH                         output PNG path (render/render-i18n)
+  -h, --help                      show this help
+"#
+
+pub struct Failure { pub message: str }
+
+priv struct Config {
+    priv command: str = "help"
+    priv platform: mayil.Platform = .Material
+    priv surface: mayil.SurfaceStyle = .Glass
+    priv brightness: mayil.Brightness = .Dark
+    priv island_state: mayil.IslandState = .Compact
+    priv island_surface: mayil.IslandSurface = .LiquidGlass
+    priv ai_state: mayil.AiState = .Thinking
+    priv clock_ms: u64 = 420
+    priv reduce_transparency: bool = false
+    priv reduce_motion: bool = false
+    priv high_contrast: bool = false
+    priv json: bool = false
+    priv layer: Option<str> = .None
+    priv search: str = ""
+    priv fn_name: str = "render_figma_screen"
+    priv input: Option<str> = .None
+    priv out_code: Option<str> = .None
+    priv render_out: Option<str> = .None
+    priv output: Option<str> = .None
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    let outcome: Result<str, Failure> = try {
+        let cfg = parse_args(args)?
+        execute(cfg)?
+    }
+    match outcome {
+        .Ok(text) => {
+            if text.len() > 0 {
+                let wrote = try std.sys.Stdio.write_out(text)
+                match wrote {
+                    .Ok(_) => 0u8
+                    .Err(e) => {
+                        std.sys.Stdio.eprintln("mayil-demo: stdout error ($e)")
+                        1u8
+                    }
+                }
+            } else {
+                0u8
+            }
+        }
+        .Err(err) => {
+            std.sys.Stdio.eprintln("mayil-demo: ${err.message}")
+            1u8
+        }
+    }
+}
+
+priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
+    let cfg = Config {}
+    if args.len() == 0 { return cfg }
+    let cmd = args[0]
+    if cmd == "-h" || cmd == "--help" || cmd == "help" {
+        cfg.command = "help"
+        return cfg
+    }
+    if cmd != "render" && cmd != "render-i18n" && cmd != "semantics"
+        && cmd != "catalog" && cmd != "icons" && cmd != "i18n" && cmd != "figma" {
+        fail Failure { message: "unknown command \"$cmd\"; see mayil-demo --help" }
+    }
+    cfg.command = cmd.clone()
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        match a {
+            "-h" | "--help" => { cfg.command = "help"; return cfg }
+            "--reduce-transparency" => cfg.reduce_transparency = true
+            "--reduce-motion" => cfg.reduce_motion = true
+            "--high-contrast" => cfg.high_contrast = true
+            "--json" => cfg.json = true
+            "--platform" | "--surface" | "--theme" | "--island" | "--island-style"
+            | "--ai" | "--t-ms" | "--layer" | "--search" | "--fn" | "--out-code"
+            | "--render" | "-o" => {
+                if i >= args.len() { fail Failure { message: "$a requires a value" } }
+                let val = args[i].clone()
+                i += 1
+                match a {
+                    "--platform" => cfg.platform = match val {
+                        "material" => .Material
+                        "cupertino" => .Cupertino
+                        _ => fail Failure { message: "unknown platform \"$val\"" }
+                    }
+                    "--surface" => cfg.surface = match val {
+                        "solid" => .Solid
+                        "glass" => .Glass
+                        _ => fail Failure { message: "unknown surface \"$val\"" }
+                    }
+                    "--theme" => cfg.brightness = match val {
+                        "light" => .Light
+                        "dark" => .Dark
+                        _ => fail Failure { message: "unknown theme \"$val\"" }
+                    }
+                    "--island" => cfg.island_state = match val {
+                        "hidden" => .Hidden
+                        "minimal" => .Minimal
+                        "compact" => .Compact
+                        "expanded" => .Expanded
+                        _ => fail Failure { message: "unknown island state \"$val\"" }
+                    }
+                    "--island-style" => cfg.island_surface = match val {
+                        "oled" => .OledBlack
+                        "glass" => if cfg.platform == .Cupertino { .CupertinoGlass } else { .MaterialGlass }
+                        "liquid" => .LiquidGlass
+                        _ => fail Failure { message: "unknown island style \"$val\"" }
+                    }
+                    "--ai" => cfg.ai_state = match val {
+                        "thinking" => .Thinking
+                        "searching" => .Searching
+                        "tool" => .ToolRunning
+                        "streaming" => .Streaming
+                        "verifying" => .Verifying
+                        "done" => .Done
+                        "error" => .Error
+                        _ => fail Failure { message: "unknown ai state \"$val\"" }
+                    }
+                    "--t-ms" => {
+                        cfg.clock_ms = std.num.parse_u64(val) catch {
+                            _ => fail Failure { message: "--t-ms expects an integer, got \"$val\"" }
+                        }
+                    }
+                    "--layer" => cfg.layer = .Some(val)
+                    "--search" => cfg.search = val
+                    "--fn" => cfg.fn_name = val
+                    "--out-code" => cfg.out_code = .Some(val)
+                    "--render" => cfg.render_out = .Some(val)
+                    _ => cfg.output = .Some(val)
+                }
+            }
+            _ => {
+                if cfg.command == "figma" && cfg.input is .None && !a.starts_with("-") {
+                    cfg.input = .Some(a.clone())
+                } else {
+                    fail Failure { message: "unknown option \"$a\"; see mayil-demo --help" }
+                }
+            }
+        }
+    }
+    cfg
+}
+
+priv fn make_wallpaper(mut c: mayil.Canvas, brightness: mayil.Brightness) {
+    let (bg_top, bg_bot) = match brightness {
+        .Dark => (mayil.Rgba.rgb(18u8, 14u8, 42u8), mayil.Rgba.rgb(10u8, 48u8, 68u8))
+        .Light => (mayil.Rgba.rgb(225u8, 232u8, 255u8), mayil.Rgba.rgb(252u8, 228u8, 236u8))
+    }
+    c.fill_gradient_v(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, bg_top, bg_bot)
+    c.fill_circle(90.0f32, 220.0f32, 130.0f32, mayil.Rgba { r: 120u8, g: 82u8, b: 255u8, a: 110u8 })
+    c.fill_circle(320.0f32, 470.0f32, 150.0f32, mayil.Rgba { r: 24u8, g: 196u8, b: 214u8, a: 96u8 })
+    c.fill_circle(160.0f32, 700.0f32, 110.0f32, mayil.Rgba { r: 255u8, g: 92u8, b: 148u8, a: 84u8 })
+}
+
+priv fn make_context(cfg: Config) -> mayil.MayilContext {
+    mayil.MayilContext {
+        platform: cfg.platform
+        brightness: cfg.brightness
+        surface: cfg.surface
+        seed: mayil.Rgba.rgb(98u8, 122u8, 255u8)
+        a11y: mayil.Accessibility {
+            reduce_transparency: cfg.reduce_transparency
+            reduce_motion: cfg.reduce_motion
+            high_contrast: cfg.high_contrast
+        }
+        clock_ms: cfg.clock_ms
+        glass_depth: 0u32
+    }
+}
+
+priv fn build_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
+    let ctx = make_context(cfg)
+    let c = mayil.Canvas.new(PHONE_W, PHONE_H, mayil.BLACK) catch { e => fail Failure { message: e.message() } }
+    make_wallpaper(mut c, cfg.brightness)
+
+    let svg_bytes = std.bytes.Bytes.new()
+    svg_bytes.push_str(SAMPLE_SVG)
+    let badge_tint = match cfg.brightness {
+        .Dark => mayil.Rgba.rgb(142u8, 240u8, 198u8)
+        .Light => mayil.Rgba.rgb(22u8, 128u8, 86u8)
+    }
+    let svg_frame = mayil.render_svg(svg_bytes.view_of(), 24u32, 24u32, .Some(badge_tint)) catch {
+        e => fail Failure { message: e.message() }
+    }
+
+    let cutout = mayil.CutoutConfig { x: 145, y: 14, w: 100u32, h: 30u32, style: .Pill }
+    let ai_label = mayil.AiState.label(cfg.ai_state)
+    let activity = mayil.IslandActivity {
+        id: "mayil-chat"
+        priority: 10u32
+        leading: .Some(.AiStatus { state: cfg.ai_state, label: "", custom_media: .None })
+        trailing: .Some(.Waveform { bars: 4u32, accent: badge_tint })
+        minimal: .Some(.Media { frame: mayil.MediaFrame.clone_frame(svg_frame) })
+        expanded_title: "MAYIL AI"
+        expanded_body: [
+            .AiStatus { state: cfg.ai_state, label: ai_label.clone(), custom_media: .Some(mayil.MediaFrame.clone_frame(svg_frame)) },
+            .Sparkline { values: [0.2f32, 0.55f32, 0.4f32, 0.85f32, 0.7f32, 0.95f32], accent: badge_tint },
+            .ProgressBar { progress: 0.68f32, accent: badge_tint },
+        ]
+        expanded_actions: [
+            .ActionButton { label: "STOP", bg: mayil.Rgba.rgb(220u8, 68u8, 84u8), fg: mayil.WHITE },
+            .ActionButton { label: "OPEN", bg: mayil.Rgba.rgb(66u8, 133u8, 244u8), fg: mayil.WHITE },
+        ]
+        bottom_progress: .Some(0.68f32)
+    }
+    let morph_t = mayil.island_morph_progress(.Compact, cfg.island_state, cfg.clock_ms, cfg.reduce_motion)
+    mayil.draw_dynamic_island(mut c, ctx, PHONE_W, cutout, cfg.island_surface, cfg.island_state, morph_t, activity)
+
+    let card_y = if cfg.island_state == .Expanded { 224 } else { 92 }
+    let inner_ctx = mayil.draw_adaptive_card(
+        mut c,
+        ctx,
+        mayil.Rect { x: 20, y: card_y, w: 350u32, h: 170u32 },
+        "MAYIL UI",
+        "PURE BLOOD M3 + CUPERTINO",
+    )
+    mayil.draw_ai_indicator(
+        mut c,
+        inner_ctx,
+        mayil.Rect { x: 36, y: card_y + 66, w: 318u32, h: 42u32 },
+        cfg.ai_state,
+        ai_label,
+        .Some(mayil.MediaFrame.clone_frame(svg_frame)),
+        true,
+    )
+    mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 36, y: card_y + 116, w: 152u32, h: 36u32 }, "RUN AGENT", true)
+    mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 202, y: card_y + 116, w: 152u32, h: 36u32 }, "DETAILS", false)
+
+    let ctrl_y = card_y + 190
+    mayil.draw_adaptive_text_field(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y, w: 350u32, h: 48u32 }, "PROMPT", "BUILD UI IN BLOOD", true)
+    mayil.draw_adaptive_switch(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 66, w: 350u32, h: 36u32 }, true, "LIQUID GLASS")
+    mayil.draw_adaptive_slider(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 116, w: 350u32, h: 36u32 }, 0.72f32, "BLUR")
+
+    let row_y = ctrl_y + 170
+    if cfg.platform == .Cupertino {
+        mayil.draw_cupertino_segmented(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 350u32, h: 36u32 }, ["CHAT", "MEDIA", "ISLAND"], 0u64)
+    } else {
+        mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 108u32, h: 34u32 }, "GLASS", true)
+        mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 140, y: row_y, w: 108u32, h: 34u32 }, "ISLAND", false)
+        mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 260, y: row_y, w: 110u32, h: 34u32 }, "MEDIA", false)
+    }
+
+    mayil.draw_adaptive_nav_bar(mut c, ctx, mayil.Rect { x: 12, y: 760, w: 366u32, h: 68u32 }, "MAYIL", ["HOME", "CHAT", "MEDIA", "SYS"], 1u64)
+    c
+}
+
+priv fn build_i18n_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
+    let ctx = make_context(cfg)
+    let c = mayil.Canvas.new(PHONE_W, PHONE_H, mayil.BLACK) catch { e => fail Failure { message: e.message() } }
+    make_wallpaper(mut c, cfg.brightness)
+
+    let accent = match cfg.brightness {
+        .Dark => mayil.Rgba.rgb(142u8, 240u8, 198u8)
+        .Light => mayil.Rgba.rgb(22u8, 128u8, 86u8)
+    }
+    let globe_icon = mayil.render_icon("globe", 24u32, .Some(accent)) catch { e => fail Failure { message: e.message() } }
+    let cutout = mayil.CutoutConfig { x: 145, y: 14, w: 100u32, h: 30u32, style: .Pill }
+    let activity = mayil.IslandActivity {
+        id: "mayil-i18n"
+        priority: 10u32
+        leading: .Some(.Media { frame: mayil.MediaFrame.clone_frame(globe_icon) })
+        trailing: .Some(.Badge { text: "I18N", bg: accent, fg: mayil.BLACK })
+        minimal: .Some(.Media { frame: mayil.MediaFrame.clone_frame(globe_icon) })
+        expanded_title: "MAYIL I18N"
+        expanded_body: []
+        expanded_actions: []
+        bottom_progress: .None
+    }
+    mayil.draw_dynamic_island(mut c, ctx, PHONE_W, cutout, .LiquidGlass, .Compact, 1.0f32, activity)
+
+    let fg = match cfg.brightness {
+        .Dark => mayil.WHITE
+        .Light => mayil.Rgba.rgb(18u8, 20u8, 28u8)
+    }
+
+    let labels: Vec<str> = ["TAMIL / TA", "JAPANESE / JA", "RUSSIAN / RU", "CHINESE / ZH", "LATIN / EN"]
+    let samples: Vec<str> = ["மயில் வணக்கம்", "まいる 思考中", "Майил Привет", "孔雀 思考中", "MAYIL UI 0.1"]
+    let subtags: Vec<str> = ["TAMIL CORE GLYPHS + COMBINING", "KANA + UI CJK GLYPHS", "FULL 33-LETTER CYRILLIC", "UI CJK GLYPHS + FALLBACK", "FULL ASCII 5X7 + METRICS"]
+
+    let y = 92
+    for i in 0..labels.len() {
+        let card_rect = mayil.Rect { x: 20, y: y, w: 350u32, h: 112u32 }
+        let inner = mayil.draw_adaptive_card(mut c, ctx, card_rect, labels[i], subtags[i])
+        let _ = inner
+        c.draw_text(36, y + 66, samples[i], 2u32, fg)
+        c.record_semantic("i18n.sample", labels[i], samples[i], card_rect, 1u32)
+        y += 128
+    }
+
+    mayil.draw_adaptive_nav_bar(mut c, ctx, mayil.Rect { x: 12, y: 760, w: 366u32, h: 68u32 }, "I18N", ["TA", "JA", "RU", "ZH"], 0u64)
+    c
+}
+
+priv fn execute(cfg: Config) -> str needs { std.sys.Fs } fails { Failure } {
+    if cfg.command == "help" { return HELP.clone() }
+
+    if cfg.command == "catalog" {
+        let items = mayil.catalog_filter(cfg.search, cfg.layer)
+        if cfg.json {
+            return "${mayil.catalog_to_json(items)}\n"
+        }
+        let out = std.bytes.Bytes.new()
+        for item in items {
+            out.push_str("[${item.layer}] ${item.name} — ${item.summary}\n  sig: ${item.signature}\n")
+        }
+        return out.to_str() ?? ""
+    }
+
+    if cfg.command == "icons" {
+        if cfg.json {
+            return "${mayil.icons_to_json()}\n"
+        }
+        let out = std.bytes.Bytes.new()
+        for icon in mayil.builtin_icons() {
+            out.push_str("${icon.name} (${icon.category}) — ${icon.tags}\n")
+        }
+        return out.to_str() ?? ""
+    }
+
+    if cfg.command == "i18n" {
+        if cfg.json {
+            return "${mayil.i18n_support_json()}\n"
+        }
+        let out = std.bytes.Bytes.new()
+        for row in mayil.i18n_support_matrix() {
+            out.push_str("${row.script}  ${row.sample}\n  utf8=${row.utf8_layout}  headless=${row.headless_cpu}  native=${row.native_web}\n")
+        }
+        return out.to_str() ?? ""
+    }
+
+    if cfg.command == "figma" {
+        let .Some(in_path) = cfg.input else {
+            fail Failure { message: "figma requires a FILE.json path" }
+        }
+        let bytes = std.sys.Fs.read_regular_bounded(in_path, MAX_JSON_BYTES) catch {
+            e => fail Failure { message: "$in_path: read failed ($e)" }
+        }
+        let json_text = bytes.to_str() catch {
+            _ => fail Failure { message: "$in_path: file is not valid UTF-8" }
+        }
+        let code = mayil.figma_to_blood_code(json_text, cfg.fn_name, cfg.platform, cfg.surface) catch {
+            e => fail Failure { message: e.message() }
+        }
+        let summary = std.bytes.Bytes.new()
+        match cfg.out_code {
+            .Some(path) => {
+                std.sys.Fs.write_atomic(path, code) catch {
+                    e => fail Failure { message: "$path: write failed ($e)" }
+                }
+                summary.push_str("wrote $path (${code.len()} bytes)\n")
+            }
+            .None => {
+                summary.push_str(code)
+            }
+        }
+        match cfg.render_out {
+            .Some(png_path) => {
+                let ctx = make_context(cfg)
+                let canvas = mayil.render_figma_json(json_text, ctx) catch {
+                    e => fail Failure { message: e.message() }
+                }
+                let png = canvas.encode_png() catch { e => fail Failure { message: e.message() } }
+                std.sys.Fs.write_atomic(png_path, png.view_of()) catch {
+                    e => fail Failure { message: "$png_path: write failed ($e)" }
+                }
+                summary.push_str("wrote $png_path (${canvas.width}x${canvas.height}, ${png.len()} bytes, ${canvas.semantics.len()} semantic nodes)\n")
+            }
+            .None => {}
+        }
+        return summary.to_str() ?? ""
+    }
+
+    if cfg.command == "render-i18n" {
+        let .Some(out_path) = cfg.output else {
+            fail Failure { message: "render-i18n requires -o OUT.png" }
+        }
+        let canvas = build_i18n_scene(cfg)?
+        let png = canvas.encode_png() catch { e => fail Failure { message: e.message() } }
+        std.sys.Fs.write_atomic(out_path, png.view_of()) catch {
+            e => fail Failure { message: "$out_path: write failed ($e)" }
+        }
+        return "wrote $out_path (${canvas.width}x${canvas.height}, ${png.len()} bytes, ${canvas.semantics.len()} semantic nodes)\n"
+    }
+
+    let canvas = build_scene(cfg)?
+    if cfg.command == "semantics" {
+        return canvas.dump_semantics()
+    }
+    let .Some(out_path) = cfg.output else {
+        fail Failure { message: "render requires -o OUT.png" }
+    }
+    let png = canvas.encode_png() catch { e => fail Failure { message: e.message() } }
+    std.sys.Fs.write_atomic(out_path, png.view_of()) catch {
+        e => fail Failure { message: "$out_path: write failed ($e)" }
+    }
+    "wrote $out_path (${canvas.width}x${canvas.height}, ${png.len()} bytes, ${canvas.semantics.len()} semantic nodes)\n"
+}

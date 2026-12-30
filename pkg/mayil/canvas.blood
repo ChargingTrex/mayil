@@ -1,0 +1,328 @@
+/// Pure-Blood software RGBA8 canvas with SDF rounded-rect/squircle rendering, rings,
+/// built-in 5x7 bitmap ASCII text, alpha blitting, semantic tree recording, and PNG encoding.
+namespace mayil
+
+/// RGBA8 pixel surface plus its recorded semantic tree for headless testing.
+pub struct Canvas {
+    pub width: u32
+    pub height: u32
+    pub pixels: Vec<u8>
+    pub semantics: Vec<SemanticNode>
+}
+
+/// Allocates a new canvas filled with `bg`.
+pub fn Canvas.new(width: u32, height: u32, bg: Rgba) -> Canvas fails { Error } {
+    let count = width.to_u64() * height.to_u64()
+    if width == 0u32 || height == 0u32 || count > MAX_PIXELS {
+        fail .BadSize { width: width, height: height }
+    }
+    let px: Vec<u8> = Vec.with_capacity(count * 4)
+    for _ in 0..count {
+        px.push(bg.r)
+        px.push(bg.g)
+        px.push(bg.b)
+        px.push(bg.a)
+    }
+    Canvas { width: width, height: height, pixels: px, semantics: [] }
+}
+
+/// Composites `src` over `(x, y)` using straight-alpha source-over blending.
+pub fn Canvas.blend_pixel(mut c: Canvas, x: i32, y: i32, src: Rgba) {
+    if src.a == 0u8 { return }
+    if x < 0 || y < 0 || x >= c.width.to_i32() || y >= c.height.to_i32() { return }
+    let idx = (y.to_u64() * c.width.to_u64() + x.to_u64()) * 4
+    if src.a == 255u8 {
+        c.pixels[idx] = src.r
+        c.pixels[idx + 1] = src.g
+        c.pixels[idx + 2] = src.b
+        c.pixels[idx + 3] = 255u8
+        return
+    }
+    let sa = src.a.to_f64() / 255.0
+    let da = c.pixels[idx + 3].to_f64() / 255.0
+    let oa = sa + da * (1.0 - sa)
+    if oa <= 0.00001 { return }
+    let inv = 1.0 - sa
+    let r = (src.r.to_f64() * sa + c.pixels[idx].to_f64() * da * inv) / oa
+    let g = (src.g.to_f64() * sa + c.pixels[idx + 1].to_f64() * da * inv) / oa
+    let b = (src.b.to_f64() * sa + c.pixels[idx + 2].to_f64() * da * inv) / oa
+    c.pixels[idx] = clamp_u8(r)
+    c.pixels[idx + 1] = clamp_u8(g)
+    c.pixels[idx + 2] = clamp_u8(b)
+    c.pixels[idx + 3] = clamp_u8(oa * 255.0)
+}
+
+priv fn clamp_u8(v: f64) -> u8 {
+    if v <= 0.0 { 0u8 } else if v >= 255.0 { 255u8 } else { (v + 0.5).to_u8() }
+}
+
+priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Fills a rectangle with a solid color.
+pub fn Canvas.fill_rect(mut c: Canvas, rect: Rect, fill: Rgba) {
+    if rect.w == 0u32 || rect.h == 0u32 || fill.a == 0u8 { return }
+    let x0 = clamp_i32(rect.x, 0, c.width.to_i32())
+    let y0 = clamp_i32(rect.y, 0, c.height.to_i32())
+    let x1 = clamp_i32(rect.x + rect.w.to_i32(), 0, c.width.to_i32())
+    let y1 = clamp_i32(rect.y + rect.h.to_i32(), 0, c.height.to_i32())
+    for y in y0..y1 {
+        for x in x0..x1 {
+            c.blend_pixel(x, y, fill)
+        }
+    }
+}
+
+/// Fills a vertical linear gradient inside `rect`.
+pub fn Canvas.fill_gradient_v(mut c: Canvas, rect: Rect, top: Rgba, bottom: Rgba) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    let x0 = clamp_i32(rect.x, 0, c.width.to_i32())
+    let y0 = clamp_i32(rect.y, 0, c.height.to_i32())
+    let x1 = clamp_i32(rect.x + rect.w.to_i32(), 0, c.width.to_i32())
+    let y1 = clamp_i32(rect.y + rect.h.to_i32(), 0, c.height.to_i32())
+    let denom = if rect.h > 1u32 { (rect.h - 1u32).to_f32() } else { 1.0f32 }
+    for y in y0..y1 {
+        let t = (y - rect.y).to_f32() / denom
+        let row_color = Rgba.lerp(top, bottom, t)
+        for x in x0..x1 {
+            c.blend_pixel(x, y, row_color)
+        }
+    }
+}
+
+/// Signed distance to a centered rounded rectangle (or continuous squircle when `squircle == true`).
+pub fn sdf_rounded_rect(px: f64, py: f64, half_w: f64, half_h: f64, radius: f64, squircle: bool) -> f64 {
+    let r = if radius < 0.0 { 0.0 } else {
+        let lim = if half_w < half_h { half_w } else { half_h }
+        if radius > lim { lim } else { radius }
+    }
+    let ax = if px < 0.0 { -px } else { px }
+    let ay = if py < 0.0 { -py } else { py }
+    let qx = ax - (half_w - r)
+    let qy = ay - (half_h - r)
+    let ox = if qx > 0.0 { qx } else { 0.0 }
+    let oy = if qy > 0.0 { qy } else { 0.0 }
+    let out_dist = if squircle && r > 1.0 && ox > 0.0 && oy > 0.0 {
+        // Superellipse n=3 approximation for Apple-style continuous squircle corners.
+        let nx = ox / r
+        let ny = oy / r
+        (std.f64.pow(std.f64.pow(nx, 3.0) + std.f64.pow(ny, 3.0), 1.0 / 3.0)) * r
+    } else {
+        std.f64.sqrt(ox * ox + oy * oy)
+    }
+    let max_q = if qx > qy { qx } else { qy }
+    let in_dist = if max_q < 0.0 { max_q } else { 0.0 }
+    out_dist + in_dist - r
+}
+
+/// Draws an anti-aliased rounded rectangle or continuous squircle.
+pub fn Canvas.fill_rounded_rect(mut c: Canvas, rect: Rect, radius: f32, squircle: bool, fill: Rgba) {
+    if rect.w == 0u32 || rect.h == 0u32 || fill.a == 0u8 { return }
+    let x0 = clamp_i32(rect.x - 1, 0, c.width.to_i32())
+    let y0 = clamp_i32(rect.y - 1, 0, c.height.to_i32())
+    let x1 = clamp_i32(rect.x + rect.w.to_i32() + 1, 0, c.width.to_i32())
+    let y1 = clamp_i32(rect.y + rect.h.to_i32() + 1, 0, c.height.to_i32())
+    let cx = rect.x.to_f64() + rect.w.to_f64() * 0.5
+    let cy = rect.y.to_f64() + rect.h.to_f64() * 0.5
+    let hw = rect.w.to_f64() * 0.5
+    let hh = rect.h.to_f64() * 0.5
+    let r = radius.to_f64()
+    for y in y0..y1 {
+        let py = y.to_f64() + 0.5 - cy
+        for x in x0..x1 {
+            let px = x.to_f64() + 0.5 - cx
+            let d = sdf_rounded_rect(px, py, hw, hh, r, squircle)
+            if d < 0.5 {
+                let cov = if d <= -0.5 { 1.0 } else { 0.5 - d }
+                let a = clamp_u8(fill.a.to_f64() * cov)
+                c.blend_pixel(x, y, Rgba.with_alpha(fill, a))
+            }
+        }
+    }
+}
+
+/// Strokes the border of an anti-aliased rounded rectangle or squircle.
+pub fn Canvas.stroke_rounded_rect(mut c: Canvas, rect: Rect, radius: f32, squircle: bool, stroke_w: f32, stroke: Rgba) {
+    if rect.w == 0u32 || rect.h == 0u32 || stroke.a == 0u8 || stroke_w <= 0.0f32 { return }
+    let x0 = clamp_i32(rect.x - 1, 0, c.width.to_i32())
+    let y0 = clamp_i32(rect.y - 1, 0, c.height.to_i32())
+    let x1 = clamp_i32(rect.x + rect.w.to_i32() + 1, 0, c.width.to_i32())
+    let y1 = clamp_i32(rect.y + rect.h.to_i32() + 1, 0, c.height.to_i32())
+    let cx = rect.x.to_f64() + rect.w.to_f64() * 0.5
+    let cy = rect.y.to_f64() + rect.h.to_f64() * 0.5
+    let hw = rect.w.to_f64() * 0.5
+    let hh = rect.h.to_f64() * 0.5
+    let r = radius.to_f64()
+    let sw = stroke_w.to_f64()
+    for y in y0..y1 {
+        let py = y.to_f64() + 0.5 - cy
+        for x in x0..x1 {
+            let px = x.to_f64() + 0.5 - cx
+            let d = sdf_rounded_rect(px, py, hw, hh, r, squircle)
+            let edge = if d < 0.0 { -d } else { d }
+            let ring_d = edge - sw * 0.5
+            if ring_d < 0.5 && d <= 0.5 {
+                let cov = if ring_d <= -0.5 { 1.0 } else { 0.5 - ring_d }
+                let a = clamp_u8(stroke.a.to_f64() * cov)
+                c.blend_pixel(x, y, Rgba.with_alpha(stroke, a))
+            }
+        }
+    }
+}
+
+/// Draws an anti-aliased filled circle centered at `(cx, cy)`.
+pub fn Canvas.fill_circle(mut c: Canvas, cx: f32, cy: f32, radius: f32, fill: Rgba) {
+    if radius <= 0.0f32 || fill.a == 0u8 { return }
+    let r = radius.to_f64()
+    let cxd = cx.to_f64()
+    let cyd = cy.to_f64()
+    let x0 = clamp_i32((cxd - r - 1.0).to_i32(), 0, c.width.to_i32())
+    let y0 = clamp_i32((cyd - r - 1.0).to_i32(), 0, c.height.to_i32())
+    let x1 = clamp_i32((cxd + r + 2.0).to_i32(), 0, c.width.to_i32())
+    let y1 = clamp_i32((cyd + r + 2.0).to_i32(), 0, c.height.to_i32())
+    for y in y0..y1 {
+        let dy = y.to_f64() + 0.5 - cyd
+        for x in x0..x1 {
+            let dx = x.to_f64() + 0.5 - cxd
+            let d = std.f64.sqrt(dx * dx + dy * dy) - r
+            if d < 0.5 {
+                let cov = if d <= -0.5 { 1.0 } else { 0.5 - d }
+                c.blend_pixel(x, y, Rgba.with_alpha(fill, clamp_u8(fill.a.to_f64() * cov)))
+            }
+        }
+    }
+}
+
+/// Draws a circular progress ring starting from 12 o'clock clockwise (`progress` in `0.0..=1.0`).
+pub fn Canvas.stroke_ring(
+    mut c: Canvas,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    thickness: f32,
+    progress: f32,
+    track: Rgba,
+    fill: Rgba,
+) {
+    if radius <= 0.0f32 || thickness <= 0.0f32 { return }
+    let p = if progress <= 0.0f32 { 0.0 } else if progress >= 1.0f32 { 1.0 } else { progress.to_f64() }
+    let r = radius.to_f64()
+    let half_t = thickness.to_f64() * 0.5
+    let cxd = cx.to_f64()
+    let cyd = cy.to_f64()
+    let outer = r + half_t + 1.0
+    let x0 = clamp_i32((cxd - outer).to_i32(), 0, c.width.to_i32())
+    let y0 = clamp_i32((cyd - outer).to_i32(), 0, c.height.to_i32())
+    let x1 = clamp_i32((cxd + outer + 1.0).to_i32(), 0, c.width.to_i32())
+    let y1 = clamp_i32((cyd + outer + 1.0).to_i32(), 0, c.height.to_i32())
+    let two_pi = 6.283185307179586
+    for y in y0..y1 {
+        let dy = y.to_f64() + 0.5 - cyd
+        for x in x0..x1 {
+            let dx = x.to_f64() + 0.5 - cxd
+            let dist = std.f64.sqrt(dx * dx + dy * dy)
+            let rd = (if dist > r { dist - r } else { r - dist }) - half_t
+            if rd < 0.5 {
+                let cov = if rd <= -0.5 { 1.0 } else { 0.5 - rd }
+                // Clockwise angle from top (0 = 12 o'clock, 1 = full circle).
+                let raw_ang = std.f64.atan2(dx, -dy)
+                let norm = if raw_ang < 0.0 { (raw_ang + two_pi) / two_pi } else { raw_ang / two_pi }
+                let col = if norm <= p && p > 0.0 { fill } else { track }
+                if col.a > 0u8 {
+                    c.blend_pixel(x, y, Rgba.with_alpha(col, clamp_u8(col.a.to_f64() * cov)))
+                }
+            }
+        }
+    }
+}
+
+/// Alpha-composites an RGBA8 sprite/SVG/GIF/video frame onto `(dst_x, dst_y)`.
+pub fn Canvas.blit_rgba(mut c: Canvas, dst_x: i32, dst_y: i32, src_w: u32, src_h: u32, src: [u8]) {
+    let needed = src_w.to_u64() * src_h.to_u64() * 4
+    if src.len() < needed { return }
+    let sw = src_w.to_u64()
+    for sy in 0..src_h.to_u64() {
+        let ty = dst_y + sy.to_i32()
+        if ty < 0 || ty >= c.height.to_i32() { continue }
+        for sx in 0..sw {
+            let tx = dst_x + sx.to_i32()
+            if tx < 0 || tx >= c.width.to_i32() { continue }
+            let at = (sy * sw + sx) * 4
+            c.blend_pixel(tx, ty, Rgba { r: src[at], g: src[at + 1], b: src[at + 2], a: src[at + 3] })
+        }
+    }
+}
+
+/// Computes the average color of pixels inside `rect` (used for WCAG contrast checks).
+pub fn Canvas.sample_region_avg(c: Canvas, rect: Rect) -> Rgba {
+    let x0 = clamp_i32(rect.x, 0, c.width.to_i32())
+    let y0 = clamp_i32(rect.y, 0, c.height.to_i32())
+    let x1 = clamp_i32(rect.x + rect.w.to_i32(), 0, c.width.to_i32())
+    let y1 = clamp_i32(rect.y + rect.h.to_i32(), 0, c.height.to_i32())
+    if x1 <= x0 || y1 <= y0 { return BLACK }
+    let sr: u64 = 0
+    let sg: u64 = 0
+    let sb: u64 = 0
+    let count: u64 = 0
+    let w = c.width.to_u64()
+    for y in y0..y1 {
+        let row = y.to_u64() * w
+        for x in x0..x1 {
+            let at = (row + x.to_u64()) * 4
+            sr += c.pixels[at].to_u64()
+            sg += c.pixels[at + 1].to_u64()
+            sb += c.pixels[at + 2].to_u64()
+            count += 1
+        }
+    }
+    Rgba {
+        r: (sr / count).to_u8()
+        g: (sg / count).to_u8()
+        b: (sb / count).to_u8()
+        a: 255u8
+    }
+}
+
+/// Records an accessibility / semantic tree node for headless testing.
+pub fn Canvas.record_semantic(mut c: Canvas, role: str, label: str, state: str, bounds: Rect, depth: u32) {
+    c.semantics.push(SemanticNode {
+        role: role.clone()
+        label: label.clone()
+        state: state.clone()
+        bounds: bounds
+        depth: depth
+    })
+}
+
+/// Renders the recorded semantic tree in Rune-style plain text.
+pub fn Canvas.dump_semantics(c: Canvas) -> str {
+    let out = std.bytes.Bytes.new()
+    for node in c.semantics {
+        for _ in 0..node.depth { out.push_str("  ") }
+        out.push_str("${node.role} \"${node.label}\"")
+        if node.state.len() > 0 { out.push_str(" [${node.state}]") }
+        out.push_str(" @(${node.bounds.x},${node.bounds.y} ${node.bounds.w}x${node.bounds.h})\n")
+    }
+    out.to_str() ?? ""
+}
+
+/// Encodes the canvas pixels as a PNG byte vector using Blood `pkg/image`.
+pub fn Canvas.encode_png(c: Canvas) -> Vec<u8> fails { Error } {
+    let pic = image.Image { w: c.width, h: c.height, pixels: c.pixels.clone() }
+    image.png_encode(pic) catch {
+        e => fail .BadMedia { kind: "png", reason: "encode failed: $e" }
+    }
+}
+
+/// Measures width of `text` in pixels for the built-in bitmap font at integer `scale`.
+/// Pure ASCII matches `(text.len() * 6 - 1) * scale`; non-ASCII routes through `measure_unicode_text`.
+pub fn measure_text(text: str, scale: u32) -> u32 {
+    measure_unicode_text(text, scale)
+}
+
+/// Draws UTF-8 text using the built-in pure-Blood bitmap fonts (zero system font dependency).
+/// Routes through `draw_unicode_text` for Latin, Cyrillic, Tamil, Kana, CJK, and fallback emblems.
+pub fn Canvas.draw_text(mut c: Canvas, x: i32, y: i32, text: str, scale: u32, fill: Rgba) {
+    draw_unicode_text(mut c, x, y, text, scale, fill)
+}

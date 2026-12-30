@@ -1,0 +1,187 @@
+/// Unit tests for `mayil` multilingual rendering, 24 built-in SVG icons,
+/// AI-agent catalog JSON/filtering, and visual polish invariants.
+namespace mayil
+
+priv fn count_non_bg(c: Canvas, bg: Rgba) -> u64 {
+    let n = c.width.to_u64() * c.height.to_u64()
+    let hits: u64 = 0
+    for i in 0..n {
+        let at = i * 4
+        if c.pixels[at] != bg.r || c.pixels[at + 1] != bg.g || c.pixels[at + 2] != bg.b {
+            hits += 1
+        }
+    }
+    hits
+}
+
+priv fn count_opaque_alpha(f: MediaFrame) -> u64 {
+    let n = f.width.to_u64() * f.height.to_u64()
+    let hits: u64 = 0
+    for i in 0..n {
+        let at = i * 4
+        if f.pixels[at + 3] > 0u8 {
+            hits += 1
+        }
+    }
+    hits
+}
+
+priv fn avg_r_in_rect(c: Canvas, r: Rect) -> u32 {
+    let sum: u64 = 0
+    let count: u64 = 0
+    for y in r.y..(r.y + r.h.to_i32()) {
+        for x in r.x..(r.x + r.w.to_i32()) {
+            let at = (y.to_u64() * c.width.to_u64() + x.to_u64()) * 4
+            sum += c.pixels[at].to_u64()
+            count += 1
+        }
+    }
+    if count == 0 { 0u32 } else { (sum / count).to_u32() }
+}
+
+test "decode_utf8 decodes valid multibyte text and emits FFFD on malformed bytes" {
+    let cps = decode_utf8("Aமま中М")
+    assert(cps.len() == 5)
+    assert(cps[0] == 0x41u32)
+    assert(cps[1] == 0x0BAEu32)
+    assert(cps[2] == 0x307Eu32)
+    assert(cps[3] == 0x4E2Du32)
+    assert(cps[4] == 0x041Cu32)
+
+    // Invalid leading byte and truncated 3-byte sequence must emit U+FFFD without crashing.
+    let bad: [u8] = [0xFFu8, 0xE0u8, 0xA0u8, 'X']
+    let dec = decode_utf8_bytes(bad)
+    assert(dec.len() == 4)
+    assert(dec[0] == 0xFFFDu32)
+    assert(dec[1] == 0xFFFDu32)
+    assert(dec[2] == 0xFFFDu32)
+    assert(dec[3] == 0x58u32)
+    assert(codepoint_width_units(0x0BCDu32) == 0u32)
+    assert(codepoint_width_units(0x0B82u32) == 0u32)
+    assert(codepoint_width_units(0x0301u32) == 0u32)
+    assert(codepoint_width_units(0x4E2Du32) == 2u32)
+    assert(codepoint_width_units(0x307Eu32) == 2u32)
+    assert(codepoint_width_units(0x0BAEu32) == 1u32)
+    assert(codepoint_width_units(0x41u32) == 1u32)
+}
+
+test "detect_script, detect_direction, and measure_text handle multilingual strings" {
+    assert(detect_script("மயில்") == .Tamil)
+    assert(detect_script("まいる 思考中") == .Hiragana)
+    assert(detect_script("思考中") == .Cjk)
+    assert(detect_script("Майил Привет") == .Cyrillic)
+    assert(detect_script("孔雀 思考中") == .Cjk)
+    assert(detect_script("Mayil UI") == .Latin)
+    assert(detect_script("123 !!") == .Latin)
+    assert(detect_script("مرحبا") == .Arabic)
+
+    assert(detect_direction("مرحبا") == .Rtl)
+    assert(detect_direction("Mayil UI") == .Ltr)
+    assert(detect_direction("மயில்") == .Ltr)
+
+    // Pure ASCII width matches legacy 5x7 formula exactly.
+    assert(measure_text("MAYIL", 1u32) == 29u32)
+    assert(measure_text("MAYIL", 2u32) == 58u32)
+    assert(measure_unicode_text("மயில்", 1u32) > 0u32)
+}
+
+test "draw_unicode_text renders non-empty pixels for Tamil, Japanese, Russian, Chinese" {
+    let samples: [str] = ["மயில்", "வணக்கம்", "まいる 思考中", "Майил Привет", "孔雀 思考中", "مرحبا"]
+    let bg = Rgba.rgb(12u8, 14u8, 22u8)
+    for s in samples {
+        let c = Canvas.new(260u32, 32u32, bg)?
+        c.draw_text(8, 10, s, 2u32, WHITE)
+        assert(count_non_bg(c, bg) > 20)
+    }
+}
+
+test "all 24 built-in SVG icons render with non-zero alpha pixels" {
+    let icons = builtin_icons()
+    assert(icons.len() == 24)
+    let tint = Rgba.rgb(56u8, 189u8, 248u8)
+    for icon in icons {
+        let frame = render_icon(icon.name, 24u32, .Some(tint))?
+        assert(frame.width == 24u32)
+        assert(frame.height == 24u32)
+        assert(count_opaque_alpha(frame) > 10)
+    }
+    assert(icon_svg("sparkle") is .Some(_))
+    assert(icon_svg("does_not_exist") is .None)
+}
+
+test "render_svg uses luminance-preserving multiply tint" {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" fill=\"#ffffff\"/><rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" fill=\"#000000\"/></svg>"
+    let b = std.bytes.Bytes.new()
+    b.push_str(svg)
+    let tint = Rgba.rgb(16u8, 185u8, 129u8)
+    let frame = render_svg(b.view_of(), 24u32, 24u32, .Some(tint))?
+    let white_idx: u64 = (4 * 24 + 4) * 4
+    let black_idx: u64 = (12 * 24 + 12) * 4
+    // White pixels become exact tint color.
+    assert(frame.pixels[white_idx] == 16u8)
+    assert(frame.pixels[white_idx + 1] == 185u8)
+    assert(frame.pixels[white_idx + 2] == 129u8)
+    // Black interior pixels remain crisp black.
+    assert(frame.pixels[black_idx] == 0u8)
+    assert(frame.pixels[black_idx + 1] == 0u8)
+    assert(frame.pixels[black_idx + 2] == 0u8)
+    assert(frame.pixels[black_idx + 3] == 255u8)
+}
+
+test "adaptive nav bar routes Cupertino with items to tab bar and empty items to nav bar" {
+    let bg = Rgba.rgb(18u8, 22u8, 34u8)
+    let ctx = MayilContext { platform: .Cupertino, brightness: .Dark, surface: .Glass }
+    let c_tab = Canvas.new(320u32, 64u32, bg)?
+    let items: [str] = ["Home", "Icons", "I18n"]
+    draw_adaptive_nav_bar(mut c_tab, ctx, Rect { x: 0, y: 8, w: 320u32, h: 48u32 }, "Title", items, 1)
+    assert(c_tab.semantics.len() == 1)
+    assert(c_tab.semantics[0].role == "cupertino.tab_bar")
+
+    let c_nav = Canvas.new(320u32, 64u32, bg)?
+    let empty: [str] = []
+    draw_adaptive_nav_bar(mut c_nav, ctx, Rect { x: 0, y: 8, w: 320u32, h: 48u32 }, "Title", empty, 0)
+    assert(c_nav.semantics.len() == 1)
+    assert(c_nav.semantics[0].role == "cupertino.nav_bar")
+}
+
+test "glass filled buttons and on switches render vivid accent tints" {
+    let bg = Rgba.rgb(20u8, 20u8, 26u8)
+    let seed = Rgba.rgb(235u8, 64u8, 52u8)
+    let ctx = MayilContext { platform: .Material, brightness: .Dark, surface: .Glass, seed: seed }
+    let c = Canvas.new(200u32, 80u32, bg)?
+    let btn_rect = Rect { x: 16, y: 16, w: 120u32, h: 40u32 }
+    draw_m3_button(mut c, ctx, btn_rect, "GO", .Filled)
+    let r_avg = avg_r_in_rect(c, Rect { x: 24, y: 24, w: 16u32, h: 24u32 })
+    assert(r_avg > 100u32)
+
+    let cup_ctx = MayilContext { platform: .Cupertino, brightness: .Dark, surface: .Glass }
+    let c2 = Canvas.new(120u32, 60u32, bg)?
+    draw_cupertino_switch(mut c2, cup_ctx, Rect { x: 16, y: 14, w: 51u32, h: 31u32 }, true, "")
+    let g_idx: u64 = (28 * 120 + 26) * 4
+    assert(c2.pixels[g_idx + 1] > 120u8)
+}
+
+test "catalog_to_json, icons_to_json, and i18n_support_json parse via std.json.Value.parse" {
+    let cat_all = catalog_items()
+    assert(cat_all.len() >= 45)
+    let cat_json = catalog_to_json(cat_all)
+    let cat_parsed = std.json.Value.parse(cat_json) catch { _ => { assert(false); return } }
+    assert(cat_parsed.is_object())
+
+    let icon_json = icons_to_json()
+    let icon_parsed = std.json.Value.parse(icon_json) catch { _ => { assert(false); return } }
+    assert(icon_parsed.is_object())
+
+    let i18n_json = i18n_support_json()
+    let i18n_parsed = std.json.Value.parse(i18n_json) catch { _ => { assert(false); return } }
+    assert(i18n_parsed.is_object())
+
+    let island_hits = catalog_filter("island", .Some("island"))
+    assert(island_hits.len() >= 5)
+    let cup_glass = catalog_filter("liquid", .Some("cupertino"))
+    assert(cup_glass.len() >= 1)
+    let figma_hits = catalog_filter("figma", .None)
+    assert(figma_hits.len() >= 2)
+    let tamil_hits = catalog_filter("tamil", .None)
+    assert(tamil_hits.len() >= 1)
+}

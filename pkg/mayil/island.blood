@@ -1,0 +1,670 @@
+/// Dynamic Island / Live Activity system for pure-Blood `mayil`.
+/// Supports camera cutout styles, OLED & glass surfaces, spring-based morphing,
+/// priority activity queues, composable content blocks, and semantic tree output.
+namespace mayil
+
+/// Hardware camera cutout silhouette positioned at the top of the device screen.
+@derive(Copy, Eq, Show)
+pub enum CutoutStyle {
+    PunchHole,
+    Pill,
+    Notch,
+    None,
+}
+
+/// Geometry and style of the device's physical front-camera cutout.
+@derive(Copy, Eq, Show)
+pub struct CutoutConfig {
+    pub x: i32
+    pub y: i32
+    pub w: u32
+    pub h: u32
+    pub style: CutoutStyle
+}
+
+/// Presentation state of the Dynamic Island.
+@derive(Copy, Eq, Show)
+pub enum IslandState {
+    Hidden,
+    Minimal,
+    Compact,
+    Expanded,
+}
+
+/// Visual surface material applied to the Dynamic Island container.
+@derive(Copy, Eq, Show)
+pub enum IslandSurface {
+    OledBlack,
+    CupertinoGlass,
+    MaterialGlass,
+    LiquidGlass,
+    Custom { bg: Rgba, border: Rgba },
+}
+
+/// Composable building blocks placed in Dynamic Island slots and expanded body rows.
+pub enum IslandBlock {
+    Text { text: str, color: Option<Rgba> },
+    Badge { text: str, bg: Rgba, fg: Rgba },
+    ProgressRing { progress: f32, accent: Rgba },
+    ProgressBar { progress: f32, accent: Rgba },
+    Timer { start_ms: u64, countdown_ms: Option<u64>, accent: Rgba },
+    Waveform { bars: u32, accent: Rgba },
+    ActionButton { label: str, bg: Rgba, fg: Rgba },
+    Sparkline { values: Vec<f32>, accent: Rgba },
+    Media { frame: MediaFrame },
+    AiStatus { state: AiState, label: str, custom_media: Option<MediaFrame> },
+}
+
+/// A live activity displayed inside the Dynamic Island.
+pub struct IslandActivity {
+    pub id: str
+    pub priority: u32
+    pub leading: Option<IslandBlock>
+    pub trailing: Option<IslandBlock>
+    pub minimal: Option<IslandBlock>
+    pub expanded_title: str
+    pub expanded_body: Vec<IslandBlock>
+    pub expanded_actions: Vec<IslandBlock>
+    pub bottom_progress: Option<f32>
+}
+
+priv fn clone_opt_frame(opt: Option<MediaFrame>) -> Option<MediaFrame> {
+    match opt {
+        .Some(f) => .Some(MediaFrame.clone_frame(f))
+        .None => .None
+    }
+}
+
+priv fn clone_block(b: IslandBlock) -> IslandBlock {
+    match b {
+        .Text { text, color } => .Text { text: text.clone(), color: color }
+        .Badge { text, bg, fg } => .Badge { text: text.clone(), bg: bg, fg: fg }
+        .ProgressRing { progress, accent } => .ProgressRing { progress: progress, accent: accent }
+        .ProgressBar { progress, accent } => .ProgressBar { progress: progress, accent: accent }
+        .Timer { start_ms, countdown_ms, accent } => .Timer { start_ms: start_ms, countdown_ms: countdown_ms, accent: accent }
+        .Waveform { bars, accent } => .Waveform { bars: bars, accent: accent }
+        .ActionButton { label, bg, fg } => .ActionButton { label: label.clone(), bg: bg, fg: fg }
+        .Sparkline { values, accent } => .Sparkline { values: values.clone(), accent: accent }
+        .Media { frame } => .Media { frame: MediaFrame.clone_frame(frame) }
+        .AiStatus { state, label, custom_media } => .AiStatus {
+            state: state
+            label: label.clone()
+            custom_media: clone_opt_frame(custom_media)
+        }
+    }
+}
+
+priv fn clone_opt_block(opt: Option<IslandBlock>) -> Option<IslandBlock> {
+    match opt {
+        .Some(b) => .Some(clone_block(b))
+        .None => .None
+    }
+}
+
+priv fn clone_blocks(list: Vec<IslandBlock>) -> Vec<IslandBlock> {
+    let out: Vec<IslandBlock> = []
+    for b in list {
+        out.push(clone_block(b))
+    }
+    out
+}
+
+priv fn clone_activity(a: IslandActivity) -> IslandActivity {
+    IslandActivity {
+        id: a.id.clone()
+        priority: a.priority
+        leading: clone_opt_block(a.leading)
+        trailing: clone_opt_block(a.trailing)
+        minimal: clone_opt_block(a.minimal)
+        expanded_title: a.expanded_title.clone()
+        expanded_body: clone_blocks(a.expanded_body)
+        expanded_actions: clone_blocks(a.expanded_actions)
+        bottom_progress: a.bottom_progress
+    }
+}
+
+/// Priority-aware queue managing multiple concurrent Dynamic Island activities.
+pub struct IslandQueue {
+    priv items: Vec<IslandActivity>
+    priv active_index: u64 = 0
+}
+
+/// Creates an empty `IslandQueue`.
+pub fn IslandQueue.new() -> IslandQueue {
+    IslandQueue { items: [], active_index: 0 }
+}
+
+/// Pushes an activity into the queue.
+/// Replaces an existing activity with the same `id`; otherwise appends and selects it
+/// if the queue was empty or its `priority` is strictly higher than the active item's priority.
+pub fn IslandQueue.push(mut q: IslandQueue, activity: IslandActivity) {
+    for i in 0..q.items.len() {
+        if q.items[i].id == activity.id {
+            q.items[i] = clone_activity(activity)
+            return
+        }
+    }
+    let was_empty = q.items.len() == 0
+    let active_prio = if was_empty { 0u32 } else { q.items[q.active_index].priority }
+    let new_prio = activity.priority
+    let new_idx = q.items.len()
+    q.items.push(clone_activity(activity))
+    if was_empty || new_prio > active_prio {
+        q.active_index = new_idx
+    }
+}
+
+/// Removes the activity matching `id`, keeping `active_index` valid.
+pub fn IslandQueue.dismiss(mut q: IslandQueue, id: str) {
+    let kept: Vec<IslandActivity> = []
+    let found = false
+    for i in 0..q.items.len() {
+        if q.items[i].id == id {
+            found = true
+        } else {
+            kept.push(clone_activity(q.items[i]))
+        }
+    }
+    if !found { return }
+    q.items = kept
+    if q.items.len() == 0 {
+        q.active_index = 0
+    } else if q.active_index >= q.items.len() {
+        let best_idx: u64 = 0
+        let best_prio = q.items[0].priority
+        for i in 1..q.items.len() {
+            if q.items[i].priority > best_prio {
+                best_prio = q.items[i].priority
+                best_idx = i
+            }
+        }
+        q.active_index = best_idx
+    }
+}
+
+/// Cycles selection forward to the next queued activity.
+pub fn IslandQueue.cycle_next(mut q: IslandQueue) {
+    if q.items.len() == 0 { return }
+    q.active_index = (q.active_index + 1) % q.items.len()
+}
+
+/// Cycles selection backward to the previous queued activity.
+pub fn IslandQueue.cycle_prev(mut q: IslandQueue) {
+    if q.items.len() == 0 { return }
+    q.active_index = (q.active_index + q.items.len() - 1) % q.items.len()
+}
+
+/// Number of queued activities.
+pub fn IslandQueue.len(q: IslandQueue) -> u64 {
+    q.items.len()
+}
+
+/// Returns an owned clone of the currently active activity, or `.None` when empty.
+pub fn IslandQueue.active(q: IslandQueue) -> Option<IslandActivity> {
+    if q.items.len() == 0 || q.active_index >= q.items.len() {
+        return .None
+    }
+    .Some(clone_activity(q.items[q.active_index]))
+}
+
+/// Samples the spring-based morph progress between two `IslandState`s using `motion.MORPH`.
+/// Returns `1.0` immediately when `reduce_motion` is true or `from == to`.
+pub fn island_morph_progress(from: IslandState, to: IslandState, elapsed_ms: u64, reduce_motion: bool) -> f32 {
+    if reduce_motion || from == to { return 1.0f32 }
+    let t = elapsed_ms.to_f32() / 1000.0f32
+    motion.sample(motion.MORPH.enter, 0.0f32, 0.0f32, 1.0f32, t).x
+}
+
+priv fn state_label(s: IslandState) -> str {
+    match s {
+        .Hidden => "hidden"
+        .Minimal => "minimal"
+        .Compact => "compact"
+        .Expanded => "expanded"
+    }
+}
+
+priv fn clamp_f32_i(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    let k = if t < 0.0f32 { 0.0f32 } else if t > 1.15f32 { 1.15f32 } else { t }
+    let x = (a.x.to_f32() + (b.x - a.x).to_f32() * k + 0.5f32).to_i32()
+    let y = (a.y.to_f32() + (b.y - a.y).to_f32() * k + 0.5f32).to_i32()
+    let wf = a.w.to_f32() + (b.w.to_f32() - a.w.to_f32()) * k
+    let hf = a.h.to_f32() + (b.h.to_f32() - a.h.to_f32()) * k
+    let w = if wf < 1.0f32 { 1u32 } else { (wf + 0.5f32).to_u32() }
+    let h = if hf < 1.0f32 { 1u32 } else { (hf + 0.5f32).to_u32() }
+    Rect { x: x, y: y, w: w, h: h }
+}
+
+priv fn island_target_rect(phone_width: u32, cutout: CutoutConfig, state: IslandState, activity: IslandActivity) -> Rect {
+    let pw = phone_width.to_i32()
+    let cx = if cutout.w > 0u32 { cutout.x + cutout.w.to_i32() / 2 } else { pw / 2 }
+    let max_w = if phone_width > 24u32 { phone_width - 24u32 } else { phone_width }
+    match state {
+        .Hidden => {
+            if cutout.style == .None {
+                Rect { x: cx, y: cutout.y, w: 0u32, h: 0u32 }
+            } else {
+                Rect { x: cutout.x, y: cutout.y, w: cutout.w, h: cutout.h }
+            }
+        }
+        .Minimal => {
+            let w_raw = if cutout.w + 48u32 > 88u32 { cutout.w + 48u32 } else { 88u32 }
+            let w = if w_raw > max_w { max_w } else { w_raw }
+            let h = if cutout.h + 8u32 > 34u32 { cutout.h + 8u32 } else { 34u32 }
+            let y = if cutout.y > 4 { cutout.y - 4 } else { cutout.y }
+            Rect { x: cx - w.to_i32() / 2, y: y, w: w, h: h }
+        }
+        .Compact => {
+            let w_raw = if cutout.w + 150u32 > 224u32 { cutout.w + 150u32 } else { 224u32 }
+            let w = if w_raw > max_w { max_w } else { w_raw }
+            let h = if cutout.h + 10u32 > 38u32 { cutout.h + 10u32 } else { 38u32 }
+            let y = if cutout.y > 5 { cutout.y - 5 } else { cutout.y }
+            Rect { x: cx - w.to_i32() / 2, y: y, w: w, h: h }
+        }
+        .Expanded => {
+            let w = if max_w > 360u32 { 360u32 } else { max_w }
+            let body_h = activity.expanded_body.len().to_u32() * 28u32
+            let actions_h = if activity.expanded_actions.len() > 0 { 38u32 } else { 0u32 }
+            let prog_h = if activity.bottom_progress is .Some(_) { 10u32 } else { 0u32 }
+            let h_raw = 56u32 + body_h + actions_h + prog_h
+            let h = if h_raw < 116u32 { 116u32 } else { h_raw }
+            let y = if cutout.y > 2 { cutout.y - 2 } else { 6 }
+            let x = (pw - w.to_i32()) / 2
+            Rect { x: x, y: y, w: w, h: h }
+        }
+    }
+}
+
+priv fn timer_text(clock_ms: u64, start_ms: u64, countdown_ms: Option<u64>) -> str {
+    let elapsed = if clock_ms >= start_ms { clock_ms - start_ms } else { 0 }
+    let shown = match countdown_ms {
+        .Some(total) => if total >= elapsed { total - elapsed } else { 0 }
+        .None => elapsed
+    }
+    format_elapsed_ms(shown)
+}
+
+priv fn draw_sparkline(mut c: Canvas, rect: Rect, values: Vec<f32>, accent: Rgba) {
+    if rect.w < 4u32 || rect.h < 4u32 || values.len() < 2 { return }
+    let min_v = values[0]
+    let max_v = values[0]
+    for i in 1..values.len() {
+        let v = values[i]
+        if v < min_v { min_v = v }
+        if v > max_v { max_v = v }
+    }
+    let span = max_v - min_v
+    let safe_span = if span <= 0.0001f32 { 1.0f32 } else { span }
+    let n = values.len() - 1
+    for i in 0..n {
+        let x0 = rect.x.to_f32() + (i.to_f32() / n.to_f32()) * (rect.w - 1u32).to_f32()
+        let x1 = rect.x.to_f32() + ((i + 1).to_f32() / n.to_f32()) * (rect.w - 1u32).to_f32()
+        let t0 = (values[i] - min_v) / safe_span
+        let t1 = (values[i + 1] - min_v) / safe_span
+        let y0 = rect.y.to_f32() + (rect.h - 2u32).to_f32() * (1.0f32 - t0) + 1.0f32
+        let y1 = rect.y.to_f32() + (rect.h - 2u32).to_f32() * (1.0f32 - t1) + 1.0f32
+        let steps = 8u32
+        for s in 0..(steps + 1u32) {
+            let k = s.to_f32() / steps.to_f32()
+            c.fill_circle(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, 1.1f32, accent)
+        }
+    }
+}
+
+priv fn draw_waveform(mut c: Canvas, ctx: MayilContext, rect: Rect, bars: u32, accent: Rgba) {
+    let count = if bars == 0u32 { 4u32 } else if bars > 20u32 { 20u32 } else { bars }
+    let gap = 2
+    let total_gap = (count.to_i32() - 1) * gap
+    let avail_w = rect.w.to_i32() - total_gap
+    if avail_w <= 0 || rect.h < 4u32 { return }
+    let bar_w = avail_w / count.to_i32()
+    let safe_w = if bar_w < 2 { 2u32 } else { bar_w.to_u32() }
+    let t = if ctx.a11y.reduce_motion { 0.0 } else { ctx.clock_ms.to_f64() / 180.0 }
+    let cy = rect.y + rect.h.to_i32() / 2
+    let max_h = (rect.h - 2u32).to_f32()
+
+    for i in 0..count {
+        let wave = if ctx.a11y.reduce_motion {
+            0.45f32 + (i % 3u32).to_f32() * 0.22f32
+        } else {
+            (0.28 + 0.70 * (0.5 + 0.5 * std.f64.sin(t + i.to_f64() * 1.15))).to_f32()
+        }
+        let bh_raw = (max_h * wave + 0.5f32).to_u32()
+        let bh = if bh_raw < 3u32 { 3u32 } else { bh_raw }
+        let bx = rect.x + i.to_i32() * (safe_w.to_i32() + gap)
+        let by = cy - bh.to_i32() / 2
+        c.fill_rounded_rect(Rect { x: bx, y: by, w: safe_w, h: bh }, safe_w.to_f32() * 0.5f32, false, accent)
+    }
+}
+
+priv fn draw_block(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    block: IslandBlock,
+    base_fg: Rgba,
+    bg_avg: Rgba,
+    sem_depth: u32,
+) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    let scale = if rect.h >= 24u32 && rect.w >= 140u32 { 1u32 } else { 1u32 }
+    let text_y = rect.y + (rect.h.to_i32() - 7 * scale.to_i32()) / 2
+
+    match block {
+        .Text { text, color } => {
+            let fg = match color {
+                .Some(col) => ensure_contrast(col, bg_avg, 4.5)
+                .None => base_fg
+            }
+            c.draw_text(rect.x, text_y, text, scale, fg)
+        }
+        .Badge { text, bg, fg } => {
+            let tw = measure_text(text, 1u32).to_i32()
+            let bw_raw = tw + 12
+            let bw = if bw_raw > rect.w.to_i32() { rect.w } else { bw_raw.to_u32() }
+            let bh = if rect.h > 18u32 { 18u32 } else { rect.h }
+            let by = rect.y + (rect.h.to_i32() - bh.to_i32()) / 2
+            let brect = Rect { x: rect.x, y: by, w: bw, h: bh }
+            c.fill_rounded_rect(brect, bh.to_f32() * 0.5f32, false, bg)
+            let safe_fg = ensure_contrast(fg, bg, 4.5)
+            let tx = brect.x + (bw.to_i32() - tw) / 2
+            let ty = brect.y + (bh.to_i32() - 7) / 2
+            c.draw_text(tx, ty, text, 1u32, safe_fg)
+            c.record_semantic("badge", text, "", brect, sem_depth)
+        }
+        .ProgressRing { progress, accent } => {
+            let d = if rect.w < rect.h { rect.w } else { rect.h }
+            let r = (d.to_f32() * 0.42f32)
+            let cx = rect.x.to_f32() + rect.w.to_f32() * 0.5f32
+            let cy = rect.y.to_f32() + rect.h.to_f32() * 0.5f32
+            let p = clamp_f32_i(progress, 0.0f32, 1.0f32)
+            c.stroke_ring(cx, cy, r, 2.4f32, p, Rgba.with_alpha(accent, 65u8), accent)
+        }
+        .ProgressBar { progress, accent } => {
+            let bh = if rect.h > 6u32 { 6u32 } else { rect.h }
+            let by = rect.y + (rect.h.to_i32() - bh.to_i32()) / 2
+            let track = Rect { x: rect.x, y: by, w: rect.w, h: bh }
+            c.fill_rounded_rect(track, bh.to_f32() * 0.5f32, false, Rgba.with_alpha(accent, 60u8))
+            let p = clamp_f32_i(progress, 0.0f32, 1.0f32)
+            let fw = (rect.w.to_f32() * p + 0.5f32).to_u32()
+            if fw > 0u32 {
+                c.fill_rounded_rect(Rect { x: rect.x, y: by, w: fw, h: bh }, bh.to_f32() * 0.5f32, false, accent)
+            }
+        }
+        .Timer { start_ms, countdown_ms, accent } => {
+            let label = timer_text(ctx.clock_ms, start_ms, countdown_ms)
+            let safe_fg = ensure_contrast(accent, bg_avg, 4.5)
+            c.draw_text(rect.x, text_y, label, 1u32, safe_fg)
+            c.record_semantic("timer", label, "", rect, sem_depth)
+        }
+        .Waveform { bars, accent } => {
+            draw_waveform(mut c, ctx, rect, bars, accent)
+        }
+        .ActionButton { label, bg, fg } => {
+            let bh = if rect.h > 28u32 { 28u32 } else { rect.h }
+            let by = rect.y + (rect.h.to_i32() - bh.to_i32()) / 2
+            let brect = Rect { x: rect.x, y: by, w: rect.w, h: bh }
+            c.fill_rounded_rect(brect, bh.to_f32() * 0.5f32, true, bg)
+            let safe_fg = ensure_contrast(fg, bg, 4.5)
+            let tw = measure_text(label, 1u32).to_i32()
+            let tx = brect.x + (brect.w.to_i32() - tw) / 2
+            let ty = brect.y + (bh.to_i32() - 7) / 2
+            c.draw_text(tx, ty, label, 1u32, safe_fg)
+            c.record_semantic("button", label, "", brect, sem_depth)
+        }
+        .Sparkline { values, accent } => {
+            draw_sparkline(mut c, rect, values, accent)
+        }
+        .Media { frame } => {
+            blit_media_fit(mut c, rect, frame)
+        }
+        .AiStatus { state, label, custom_media } => {
+            let icon_s = if rect.h > 6u32 {
+                let s = rect.h - 4u32
+                if s > 20u32 { 20u32 } else { s }
+            } else {
+                rect.h
+            }
+            let ix = rect.x
+            let iy = rect.y + (rect.h.to_i32() - icon_s.to_i32()) / 2
+            if custom_media is .Some(frame) {
+                blit_media_fit(mut c, Rect { x: ix, y: iy, w: icon_s, h: icon_s }, frame)
+            } else {
+                draw_ai_glyph(mut c, ctx, ix.to_f32() + icon_s.to_f32() * 0.5f32, rect.y.to_f32() + rect.h.to_f32() * 0.5f32, icon_s.to_f32(), state)
+            }
+            let display = if label.len() > 0 { label } else { AiState.label(state) }
+            if rect.w.to_i32() > icon_s.to_i32() + 18 {
+                c.draw_text(ix + icon_s.to_i32() + 5, text_y, display, 1u32, base_fg)
+            }
+            c.record_semantic("ai_status", display, AiState.label(state), rect, sem_depth)
+        }
+    }
+}
+
+priv fn draw_cutout_silhouette(mut c: Canvas, cutout: CutoutConfig) {
+    if cutout.style == .None || cutout.w == 0u32 || cutout.h == 0u32 { return }
+    let r = Rect { x: cutout.x, y: cutout.y, w: cutout.w, h: cutout.h }
+    let rad = cutout.h.to_f32() * 0.5f32
+    let lens_bg = Rgba.rgb(12u8, 14u8, 20u8)
+    let rim = Rgba.rgb(34u8, 40u8, 56u8)
+    match cutout.style {
+        .PunchHole => {
+            let cx = cutout.x.to_f32() + cutout.w.to_f32() * 0.5f32
+            let cy = cutout.y.to_f32() + cutout.h.to_f32() * 0.5f32
+            let lr = (if cutout.w < cutout.h { cutout.w } else { cutout.h }).to_f32() * 0.36f32
+            c.fill_circle(cx, cy, lr + 1.0f32, rim)
+            c.fill_circle(cx, cy, lr, lens_bg)
+            c.fill_circle(cx - lr * 0.25f32, cy - lr * 0.25f32, lr * 0.25f32, Rgba.rgb(42u8, 64u8, 110u8))
+        }
+        .Pill => {
+            c.fill_rounded_rect(r, rad, false, lens_bg)
+            let cx = cutout.x.to_f32() + cutout.w.to_f32() - cutout.h.to_f32() * 0.5f32
+            let cy = cutout.y.to_f32() + cutout.h.to_f32() * 0.5f32
+            let lr = cutout.h.to_f32() * 0.28f32
+            c.fill_circle(cx, cy, lr + 0.8f32, rim)
+            c.fill_circle(cx, cy, lr, Rgba.rgb(8u8, 10u8, 16u8))
+            c.fill_circle(cx - lr * 0.25f32, cy - lr * 0.25f32, lr * 0.24f32, Rgba.rgb(42u8, 64u8, 110u8))
+        }
+        .Notch => {
+            c.fill_rounded_rect(r, rad * 0.65f32, false, lens_bg)
+            let cx = cutout.x.to_f32() + cutout.w.to_f32() * 0.5f32
+            let cy = cutout.y.to_f32() + cutout.h.to_f32() * 0.52f32
+            let lr = cutout.h.to_f32() * 0.26f32
+            c.fill_circle(cx, cy, lr, Rgba.rgb(20u8, 24u8, 36u8))
+        }
+        .None => {}
+    }
+}
+
+/// Renders the Dynamic Island centered around `cutout` with smooth morph interpolation,
+/// OLED/glass surface treatments, cutout-safe slot layout, and semantic tree recording.
+pub fn draw_dynamic_island(
+    mut c: Canvas,
+    ctx: MayilContext,
+    phone_width: u32,
+    cutout: CutoutConfig,
+    surface: IslandSurface,
+    state: IslandState,
+    morph_t: f32,
+    activity: IslandActivity,
+) {
+    if state == .Hidden && cutout.style == .None { return }
+
+    let start_rect = if state == .Expanded {
+        island_target_rect(phone_width, cutout, .Compact, activity)
+    } else if state == .Compact {
+        island_target_rect(phone_width, cutout, .Minimal, activity)
+    } else {
+        island_target_rect(phone_width, cutout, .Hidden, activity)
+    }
+    let end_rect = island_target_rect(phone_width, cutout, state, activity)
+    let pill = if morph_t >= 0.999f32 || ctx.a11y.reduce_motion {
+        end_rect
+    } else {
+        lerp_rect(start_rect, end_rect, morph_t)
+    }
+    if pill.w == 0u32 || pill.h == 0u32 { return }
+
+    let radius = match state {
+        .Expanded => 28.0f32
+        _ => pill.h.to_f32() * 0.5f32
+    }
+    let squircle = state == .Expanded || surface == .CupertinoGlass || surface == .LiquidGlass
+
+    // Draw surface layer.
+    match surface {
+        .OledBlack => {
+            c.fill_rounded_rect(pill, radius, squircle, BLACK)
+            let border = if ctx.a11y.high_contrast {
+                Rgba.rgb(160u8, 166u8, 180u8)
+            } else {
+                Rgba.rgb(34u8, 37u8, 44u8)
+            }
+            c.stroke_rounded_rect(pill, radius, squircle, 1.0f32, border)
+        }
+        .CupertinoGlass => {
+            let spec = GlassSpec.from_preset(.Regular, ctx.brightness, ctx.seed)
+            let fallback = match ctx.brightness {
+                .Light => Rgba.rgb(242u8, 244u8, 248u8)
+                .Dark => Rgba.rgb(24u8, 24u8, 30u8)
+            }
+            draw_glass_surface(mut c, ctx, pill, radius, true, spec, fallback)
+        }
+        .MaterialGlass => {
+            let spec = GlassSpec.from_preset(.Thin, ctx.brightness, ctx.seed)
+            let fallback = match ctx.brightness {
+                .Light => Rgba.rgb(236u8, 232u8, 246u8)
+                .Dark => Rgba.rgb(33u8, 30u8, 44u8)
+            }
+            draw_glass_surface(mut c, ctx, pill, radius, false, spec, fallback)
+        }
+        .LiquidGlass => {
+            let spec = GlassSpec.from_preset(.Liquid, ctx.brightness, ctx.seed)
+            let fallback = match ctx.brightness {
+                .Light => Rgba.rgb(238u8, 242u8, 250u8)
+                .Dark => Rgba.rgb(18u8, 20u8, 28u8)
+            }
+            draw_glass_surface(mut c, ctx, pill, radius, true, spec, fallback)
+        }
+        .Custom { bg, border } => {
+            c.fill_rounded_rect(pill, radius, squircle, bg)
+            c.stroke_rounded_rect(pill, radius, squircle, 1.0f32, border)
+        }
+    }
+
+    if surface == .OledBlack && cutout.style != .None && state != .Expanded {
+        draw_cutout_silhouette(mut c, cutout)
+    }
+
+    let bg_avg = c.sample_region_avg(pill)
+    let preferred_fg = match surface {
+        .OledBlack => WHITE
+        _ => match ctx.brightness {
+            .Light => Rgba.rgb(20u8, 20u8, 28u8)
+            .Dark => Rgba.rgb(242u8, 244u8, 250u8)
+        }
+    }
+    let min_ratio = if ctx.a11y.high_contrast { 7.0 } else { 4.5 }
+    let fg = ensure_contrast(preferred_fg, bg_avg, min_ratio)
+
+    let inner_ctx = ctx.deeper_glass()
+    let pad_x: i32 = 12
+    match state {
+        .Hidden => {}
+        .Minimal => {
+            let slot_block: Option<IslandBlock> = match activity.minimal {
+                .Some(b) => .Some(clone_block(b))
+                .None => clone_opt_block(activity.leading)
+            }
+            if slot_block is .Some(b) {
+                let right_start = if cutout.style != .None { cutout.x + cutout.w.to_i32() + 4 } else { pill.x + 8 }
+                let right_w = pill.x + pill.w.to_i32() - 8 - right_start
+                let slot = if right_w >= 16 {
+                    Rect { x: right_start, y: pill.y + 6, w: right_w.to_u32(), h: pill.h - 12u32 }
+                } else {
+                    Rect { x: pill.x + 8, y: pill.y + 6, w: pill.w - 16u32, h: pill.h - 12u32 }
+                }
+                draw_block(mut c, inner_ctx, slot, b, fg, bg_avg, 1u32)
+            }
+        }
+        .Compact => {
+            let cutout_l = if cutout.style != .None { cutout.x - 6 } else { pill.x + pill.w.to_i32() / 2 - 4 }
+            let cutout_r = if cutout.style != .None { cutout.x + cutout.w.to_i32() + 6 } else { pill.x + pill.w.to_i32() / 2 + 4 }
+            let lead_x = pill.x + pad_x
+            let lead_w = cutout_l - lead_x
+            let trail_x = cutout_r
+            let trail_w = pill.x + pill.w.to_i32() - pad_x - trail_x
+            let slot_y = pill.y + 6
+            let slot_h = if pill.h > 12u32 { pill.h - 12u32 } else { pill.h }
+
+            if activity.leading is .Some(lb) && lead_w > 8 {
+                draw_block(mut c, inner_ctx, Rect { x: lead_x, y: slot_y, w: lead_w.to_u32(), h: slot_h }, lb, fg, bg_avg, 1u32)
+            }
+            if activity.trailing is .Some(tb) && trail_w > 8 {
+                draw_block(mut c, inner_ctx, Rect { x: trail_x, y: slot_y, w: trail_w.to_u32(), h: slot_h }, tb, fg, bg_avg, 1u32)
+            }
+        }
+        .Expanded => {
+            let inner_x = pill.x + 16
+            let inner_w = if pill.w > 32u32 { pill.w - 32u32 } else { pill.w }
+            let header_y = pill.y + 14
+            let header_h = 28u32
+            let title_x = inner_x
+
+            if activity.leading is .Some(lb) {
+                let lw = 28u32
+                draw_block(mut c, inner_ctx, Rect { x: inner_x, y: header_y, w: lw, h: header_h }, lb, fg, bg_avg, 1u32)
+                title_x = inner_x + 36
+            }
+            let trail_reserve = if activity.trailing is .Some(_) { 68 } else { 0 }
+            let title_w = inner_x + inner_w.to_i32() - title_x - trail_reserve
+            if activity.expanded_title.len() > 0 && title_w > 12 {
+                c.draw_text(title_x, header_y + 10, activity.expanded_title, 1u32, fg)
+            }
+            if activity.trailing is .Some(tb) {
+                let tw = 64u32
+                let tx = inner_x + inner_w.to_i32() - tw.to_i32()
+                draw_block(mut c, inner_ctx, Rect { x: tx, y: header_y, w: tw, h: header_h }, tb, fg, bg_avg, 1u32)
+            }
+
+            let cur_y = header_y + header_h.to_i32() + 10
+            for b in activity.expanded_body {
+                if cur_y + 20 > pill.y + pill.h.to_i32() - 8 { break }
+                draw_block(mut c, inner_ctx, Rect { x: inner_x, y: cur_y, w: inner_w, h: 22u32 }, b, fg, bg_avg, 1u32)
+                cur_y += 28
+            }
+
+            if activity.expanded_actions.len() > 0 {
+                let n = activity.expanded_actions.len()
+                let gap = 8
+                let total_gap = (n.to_i32() - 1) * gap
+                let btn_w_i = (inner_w.to_i32() - total_gap) / n.to_i32()
+                if btn_w_i > 12 {
+                    let btn_y = pill.y + pill.h.to_i32() - (if activity.bottom_progress is .Some(_) { 44 } else { 38 })
+                    for i in 0..n {
+                        let bx = inner_x + i.to_i32() * (btn_w_i + gap)
+                        draw_block(mut c, inner_ctx, Rect { x: bx, y: btn_y, w: btn_w_i.to_u32(), h: 28u32 }, activity.expanded_actions[i], fg, bg_avg, 1u32)
+                    }
+                }
+            }
+
+            if activity.bottom_progress is .Some(p) {
+                let bar_y = pill.y + pill.h.to_i32() - 10
+                let track = Rect { x: inner_x, y: bar_y, w: inner_w, h: 4u32 }
+                c.fill_rounded_rect(track, 2.0f32, false, Rgba.with_alpha(fg, 55u8))
+                let clamped = clamp_f32_i(p, 0.0f32, 1.0f32)
+                let fill_w = (inner_w.to_f32() * clamped + 0.5f32).to_u32()
+                if fill_w > 0u32 {
+                    c.fill_rounded_rect(Rect { x: inner_x, y: bar_y, w: fill_w, h: 4u32 }, 2.0f32, false, ctx.seed)
+                }
+            }
+        }
+    }
+
+    let root_label = if activity.expanded_title.len() > 0 { activity.expanded_title } else { activity.id }
+    c.record_semantic("dynamic_island", root_label, state_label(state), pill, 0u32)
+}

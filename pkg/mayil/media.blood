@@ -1,0 +1,529 @@
+/// Rich media decoding, sprite-sheet clips, SVG tinting, and deterministic AI status indicators.
+namespace mayil
+
+/// Maximum frame count accepted when decoding an animated GIF to bound memory safely.
+pub const MAX_GIF_FRAMES: u64 = 256
+
+/// Straight-alpha RGBA8 frame shared by SVG, GIF, video/sprite-sheet clips, and Dynamic Island blocks.
+@derive(Eq, Show)
+pub struct MediaFrame {
+    pub width: u32
+    pub height: u32
+    pub pixels: Vec<u8>
+}
+
+/// Deep-clones a `MediaFrame` into an independent owned pixel buffer.
+pub fn MediaFrame.clone_frame(f: MediaFrame) -> MediaFrame {
+    MediaFrame {
+        width: f.width
+        height: f.height
+        pixels: f.pixels.clone()
+    }
+}
+
+/// Rasterizes inline SVG bytes to an RGBA8 `MediaFrame`.
+/// When `tint` is `.Some(t)`, RGB is multiplied luminance-preservingly by `t` (`(src * tint) / 255`),
+/// keeping dark strokes sharp while preserving original alpha shading (scaled by `t.a`).
+pub fn render_svg(svg_bytes: [u8], width: u32, height: u32, tint: Option<Rgba>) -> MediaFrame fails { Error } {
+    let count = width.to_u64() * height.to_u64()
+    if width == 0u32 || height == 0u32 || count > MAX_PIXELS {
+        fail .BadSize { width: width, height: height }
+    }
+    let surface = svg.render(svg_bytes, width.to_u64(), height.to_u64()) catch {
+        e => fail .BadMedia { kind: "svg", reason: "$e" }
+    }
+    let px = surface.pixels.clone()
+    if tint is .Some(t) {
+        let total = surface.width * surface.height
+        for i in 0..total {
+            let at = i * 4
+            if at + 3 >= px.len() { break }
+            let orig_a = px[at + 3]
+            if orig_a > 0u8 {
+                px[at] = ((px[at].to_u32() * t.r.to_u32() + 127u32) / 255u32).to_u8()
+                px[at + 1] = ((px[at + 1].to_u32() * t.g.to_u32() + 127u32) / 255u32).to_u8()
+                px[at + 2] = ((px[at + 2].to_u32() * t.b.to_u32() + 127u32) / 255u32).to_u8()
+                px[at + 3] = ((orig_a.to_u32() * t.a.to_u32() + 127u32) / 255u32).to_u8()
+            }
+        }
+    }
+    MediaFrame {
+        width: surface.width.to_u32()
+        height: surface.height.to_u32()
+        pixels: px
+    }
+}
+
+/// Decoded animated GIF with per-frame RGBA8 canvases and normalized delays.
+pub struct MayilGif {
+    pub width: u32
+    pub height: u32
+    pub loop_count: Option<u32>
+    pub frames: Vec<MediaFrame>
+    pub delays_ms: Vec<u32>
+}
+
+/// Decodes a GIF stream using `pkg/image`.
+/// Delays of 0 ms are normalized to 100 ms per browser convention, and frame count is capped at `MAX_GIF_FRAMES`.
+pub fn MayilGif.decode(gif_bytes: [u8]) -> MayilGif fails { Error } {
+    let caps = image.Caps { max_pixels: MAX_PIXELS, max_chunks: image.DEFAULT_MAX_CHUNKS }
+    let r = image.gif_open(gif_bytes, caps) catch {
+        e => fail .BadMedia { kind: "gif", reason: "$e" }
+    }
+    let frames: Vec<MediaFrame> = []
+    let delays_ms: Vec<u32> = []
+    let gif_w: u32 = 0u32
+    let gif_h: u32 = 0u32
+
+    while frames.len() < MAX_GIF_FRAMES {
+        let next = image.gif_next(gif_bytes, mut r) catch {
+            e => fail .BadMedia { kind: "gif", reason: "$e" }
+        }
+        let .Some(gf) = next else { break }
+        let frame_w: u32 = 0u32
+        let frame_h: u32 = 0u32
+        let frame_px: Vec<u8> = []
+        {
+            let img = r.frame()
+            frame_w = img.w
+            frame_h = img.h
+            frame_px = img.pixels.clone()
+        }
+        if gif_w == 0u32 { gif_w = frame_w }
+        if gif_h == 0u32 { gif_h = frame_h }
+        let delay = if gf.delay_ms == 0u32 { 100u32 } else { gf.delay_ms }
+        frames.push(MediaFrame { width: frame_w, height: frame_h, pixels: frame_px })
+        delays_ms.push(delay)
+    }
+
+    if frames.len() == 0 {
+        fail .BadMedia { kind: "gif", reason: "stream contained no frames" }
+    }
+
+    MayilGif {
+        width: gif_w
+        height: gif_h
+        loop_count: r.loop_count()
+        frames: frames
+        delays_ms: delays_ms
+    }
+}
+
+/// Deterministically selects the GIF frame visible at `clock_ms`.
+/// Returns frame 0 when `reduce_motion` is true.
+/// `loop_count`: `.Some(0)` loops forever; `.Some(n)` plays `n` cycles then holds the final frame; `.None` plays once.
+pub fn MayilGif.frame_at(g: MayilGif, clock_ms: u64, reduce_motion: bool) -> MediaFrame fails { Error } {
+    if g.frames.len() == 0 {
+        fail .BadMedia { kind: "gif", reason: "no decoded frames" }
+    }
+    if reduce_motion || g.frames.len() == 1 {
+        return MediaFrame.clone_frame(g.frames[0])
+    }
+    let total_ms: u64 = 0
+    for i in 0..g.frames.len() {
+        let d = if i < g.delays_ms.len() { g.delays_ms[i] } else { 100u32 }
+        total_ms += (if d == 0u32 { 100u32 } else { d }).to_u64()
+    }
+    if total_ms == 0 {
+        return MediaFrame.clone_frame(g.frames[0])
+    }
+
+    let play_time: u64 = match g.loop_count {
+        .Some(n) => {
+            if n == 0u32 {
+                clock_ms % total_ms
+            } else {
+                let limit = total_ms * n.to_u64()
+                if clock_ms >= limit {
+                    return MediaFrame.clone_frame(g.frames[g.frames.len() - 1])
+                }
+                clock_ms % total_ms
+            }
+        }
+        .None => {
+            if clock_ms >= total_ms {
+                return MediaFrame.clone_frame(g.frames[g.frames.len() - 1])
+            }
+            clock_ms
+        }
+    }
+
+    let acc: u64 = 0
+    for i in 0..g.frames.len() {
+        let d = if i < g.delays_ms.len() { g.delays_ms[i] } else { 100u32 }
+        let step = (if d == 0u32 { 100u32 } else { d }).to_u64()
+        acc += step
+        if play_time < acc {
+            return MediaFrame.clone_frame(g.frames[i])
+        }
+    }
+    MediaFrame.clone_frame(g.frames[g.frames.len() - 1])
+}
+
+/// Fixed-frame-rate RGBA8 animation clip built from discrete frames or a sprite sheet.
+pub struct MayilClip {
+    pub width: u32
+    pub height: u32
+    pub fps: u32
+    pub loop_clip: bool
+    pub frames: Vec<MediaFrame>
+}
+
+/// Validates and wraps an explicit list of RGBA8 frames into a `MayilClip`.
+pub fn MayilClip.from_frames(
+    width: u32,
+    height: u32,
+    fps: u32,
+    loop_clip: bool,
+    frames: Vec<MediaFrame>,
+) -> MayilClip fails { Error } {
+    let count = width.to_u64() * height.to_u64()
+    if width == 0u32 || height == 0u32 || count > MAX_PIXELS {
+        fail .BadSize { width: width, height: height }
+    }
+    if fps == 0u32 {
+        fail .BadValue { name: "fps", reason: "must be >= 1" }
+    }
+    if frames.len() == 0 {
+        fail .BadMedia { kind: "clip", reason: "requires at least one frame" }
+    }
+    let expected = count * 4
+    for f in frames {
+        if f.width != width || f.height != height || f.pixels.len() < expected {
+            fail .BadMedia { kind: "clip", reason: "frame dimensions do not match ${width}x${height}" }
+        }
+    }
+    MayilClip {
+        width: width
+        height: height
+        fps: fps
+        loop_clip: loop_clip
+        frames: frames.clone()
+    }
+}
+
+/// Slices a row-major RGBA8 sprite sheet into a `MayilClip`.
+pub fn MayilClip.from_sprite_sheet(
+    sheet: MediaFrame,
+    frame_w: u32,
+    frame_h: u32,
+    frame_count: u32,
+    fps: u32,
+    loop_clip: bool,
+) -> MayilClip fails { Error } {
+    if frame_w == 0u32 || frame_h == 0u32 {
+        fail .BadSize { width: frame_w, height: frame_h }
+    }
+    if frame_count == 0u32 {
+        fail .BadValue { name: "frame_count", reason: "must be >= 1" }
+    }
+    if fps == 0u32 {
+        fail .BadValue { name: "fps", reason: "must be >= 1" }
+    }
+    let sheet_need = sheet.width.to_u64() * sheet.height.to_u64() * 4
+    if sheet.pixels.len() < sheet_need {
+        fail .BadMedia { kind: "sprite_sheet", reason: "pixel buffer shorter than ${sheet.width}x${sheet.height}" }
+    }
+    let cols = sheet.width / frame_w
+    let rows = sheet.height / frame_h
+    if cols.to_u64() * rows.to_u64() < frame_count.to_u64() {
+        fail .BadMedia { kind: "sprite_sheet", reason: "sheet fits ${cols * rows} frames, requested $frame_count" }
+    }
+
+    let frames: Vec<MediaFrame> = []
+    let sw = sheet.width.to_u64()
+    let fw = frame_w.to_u64()
+    let fh = frame_h.to_u64()
+    for idx in 0..frame_count {
+        let col = (idx % cols).to_u64()
+        let row = (idx / cols).to_u64()
+        let sx0 = col * fw
+        let sy0 = row * fh
+        let px: Vec<u8> = Vec.with_capacity(fw * fh * 4)
+        for y in 0..fh {
+            let src_row = (sy0 + y) * sw
+            for x in 0..fw {
+                let at = (src_row + sx0 + x) * 4
+                px.push(sheet.pixels[at])
+                px.push(sheet.pixels[at + 1])
+                px.push(sheet.pixels[at + 2])
+                px.push(sheet.pixels[at + 3])
+            }
+        }
+        frames.push(MediaFrame { width: frame_w, height: frame_h, pixels: px })
+    }
+
+    MayilClip {
+        width: frame_w
+        height: frame_h
+        fps: fps
+        loop_clip: loop_clip
+        frames: frames
+    }
+}
+
+/// Deterministically selects the clip frame visible at `clock_ms`.
+/// Returns frame 0 when `reduce_motion` is true.
+pub fn MayilClip.frame_at(clip: MayilClip, clock_ms: u64, reduce_motion: bool) -> MediaFrame fails { Error } {
+    if clip.frames.len() == 0 {
+        fail .BadMedia { kind: "clip", reason: "clip has no frames" }
+    }
+    if reduce_motion || clip.frames.len() == 1 || clip.fps == 0u32 {
+        return MediaFrame.clone_frame(clip.frames[0])
+    }
+    let raw_idx = (clock_ms * clip.fps.to_u64()) / 1000
+    let idx = if clip.loop_clip {
+        raw_idx % clip.frames.len()
+    } else if raw_idx >= clip.frames.len() {
+        clip.frames.len() - 1
+    } else {
+        raw_idx
+    }
+    MediaFrame.clone_frame(clip.frames[idx])
+}
+
+/// Semantic states supported by the built-in AI activity indicator.
+@derive(Copy, Eq, Show)
+pub enum AiState {
+    Thinking,
+    Searching,
+    ToolRunning,
+    Streaming,
+    Verifying,
+    Done,
+    Error,
+}
+
+/// Human-readable default label for an `AiState`.
+pub fn AiState.label(s: AiState) -> str {
+    match s {
+        .Thinking => "Thinking"
+        .Searching => "Searching"
+        .ToolRunning => "Running tool"
+        .Streaming => "Streaming"
+        .Verifying => "Verifying"
+        .Done => "Done"
+        .Error => "Error"
+    }
+}
+
+priv fn ai_state_accent(s: AiState) -> Rgba {
+    match s {
+        .Thinking => Rgba.rgb(139u8, 92u8, 246u8)
+        .Searching => Rgba.rgb(6u8, 182u8, 212u8)
+        .ToolRunning => Rgba.rgb(245u8, 158u8, 11u8)
+        .Streaming => Rgba.rgb(59u8, 130u8, 246u8)
+        .Verifying => Rgba.rgb(20u8, 184u8, 166u8)
+        .Done => Rgba.rgb(16u8, 185u8, 129u8)
+        .Error => Rgba.rgb(239u8, 68u8, 68u8)
+    }
+}
+
+/// Formats an elapsed duration in milliseconds as `N.Ns` (< 60s) or `M:SS` (>= 60s).
+pub fn format_elapsed_ms(ms: u64) -> str {
+    if ms < 60_000 {
+        let secs = ms / 1000
+        let tenths = (ms % 1000) / 100
+        return "${secs}.${tenths}s"
+    }
+    let total_secs = ms / 1000
+    let mins = total_secs / 60
+    let secs = total_secs % 60
+    if secs < 10 {
+        "${mins}:0${secs}"
+    } else {
+        "${mins}:${secs}"
+    }
+}
+
+/// Aspect-fit blits a `MediaFrame` centered inside `dst` using nearest-neighbor sampling and alpha blending.
+pub fn blit_media_fit(mut c: Canvas, dst: Rect, frame: MediaFrame) {
+    if dst.w == 0u32 || dst.h == 0u32 || frame.width == 0u32 || frame.height == 0u32 { return }
+    let needed = frame.width.to_u64() * frame.height.to_u64() * 4
+    if frame.pixels.len() < needed { return }
+
+    if frame.width == dst.w && frame.height == dst.h {
+        c.blit_rgba(dst.x, dst.y, frame.width, frame.height, frame.pixels.view_of())
+        return
+    }
+
+    let scale_x = dst.w.to_f64() / frame.width.to_f64()
+    let scale_y = dst.h.to_f64() / frame.height.to_f64()
+    let scale = if scale_x < scale_y { scale_x } else { scale_y }
+    let draw_w_u = (frame.width.to_f64() * scale + 0.5).to_u32()
+    let draw_h_u = (frame.height.to_f64() * scale + 0.5).to_u32()
+    let draw_w = if draw_w_u == 0u32 { 1u32 } else { draw_w_u }
+    let draw_h = if draw_h_u == 0u32 { 1u32 } else { draw_h_u }
+    let off_x = dst.x + (dst.w.to_i32() - draw_w.to_i32()) / 2
+    let off_y = dst.y + (dst.h.to_i32() - draw_h.to_i32()) / 2
+    let fw = frame.width.to_u64()
+    let fh = frame.height.to_u64()
+
+    for dy in 0..draw_h {
+        let ty = off_y + dy.to_i32()
+        if ty < 0 || ty >= c.height.to_i32() { continue }
+        let sy_raw = (dy.to_u64() * fh) / draw_h.to_u64()
+        let sy = if sy_raw >= fh { fh - 1 } else { sy_raw }
+        let row = sy * fw
+        for dx in 0..draw_w {
+            let tx = off_x + dx.to_i32()
+            if tx < 0 || tx >= c.width.to_i32() { continue }
+            let sx_raw = (dx.to_u64() * fw) / draw_w.to_u64()
+            let sx = if sx_raw >= fw { fw - 1 } else { sx_raw }
+            let at = (row + sx) * 4
+            c.blend_pixel(tx, ty, Rgba {
+                r: frame.pixels[at]
+                g: frame.pixels[at + 1]
+                b: frame.pixels[at + 2]
+                a: frame.pixels[at + 3]
+            })
+        }
+    }
+}
+
+priv fn draw_line_dots(mut c: Canvas, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, color: Rgba) {
+    let steps = 8u32
+    for i in 0..(steps + 1u32) {
+        let t = i.to_f32() / steps.to_f32()
+        c.fill_circle(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, radius, color)
+    }
+}
+
+/// Renders the built-in animated AI glyph (or static glyph when `reduce_motion` is true) centered at `(cx, cy)`.
+pub fn draw_ai_glyph(mut c: Canvas, ctx: MayilContext, cx: f32, cy: f32, size: f32, state: AiState) {
+    let accent = ai_state_accent(state)
+    let r = if size * 0.5f32 < 3.0f32 { 3.0f32 } else { size * 0.5f32 }
+    let t = if ctx.a11y.reduce_motion { 0.0 } else { ctx.clock_ms.to_f64() / 1000.0 }
+    let two_pi = 6.283185307179586
+
+    match state {
+        .Thinking => {
+            let pulse = (0.5 + 0.5 * std.f64.sin(t * 4.2)).to_f32()
+            c.fill_circle(cx, cy, r * (0.72f32 + 0.24f32 * pulse), Rgba.with_alpha(accent, (55.0f32 + 55.0f32 * pulse).to_u8()))
+            let core_r = r * (0.34f32 + 0.14f32 * pulse)
+            c.fill_circle(cx, cy, core_r, accent)
+            let ang = t * 3.1
+            let ox = cx + (std.f64.cos(ang) * r.to_f64() * 0.72).to_f32()
+            let oy = cy + (std.f64.sin(ang) * r.to_f64() * 0.72).to_f32()
+            c.fill_circle(ox, oy, r * 0.16f32, Rgba.lerp(accent, WHITE, 0.45f32))
+        }
+        .Searching => {
+            let wave = if ctx.a11y.reduce_motion { 0.55f32 } else { ((t * 1.15) - (t * 1.15).to_i64().to_f64()).to_f32() }
+            let ring_r = r * (0.32f32 + 0.62f32 * wave)
+            let ring_a = ((1.0f32 - wave) * 210.0f32).to_u8()
+            c.stroke_ring(cx, cy, ring_r, 1.5f32, 1.0f32, CLEAR, Rgba.with_alpha(accent, ring_a))
+            c.fill_circle(cx, cy, r * 0.28f32, accent)
+        }
+        .ToolRunning => {
+            let dots = 6u32
+            let head = if ctx.a11y.reduce_motion { 0.0 } else { t * 6.0 }
+            let orbit = r * 0.65f32
+            for i in 0..dots {
+                let ang = (i.to_f64() / dots.to_f64()) * two_pi
+                let dx = cx + (std.f64.cos(ang) * orbit.to_f64()).to_f32()
+                let dy = cy + (std.f64.sin(ang) * orbit.to_f64()).to_f32()
+                let phase = ((i.to_f64() - head) % dots.to_f64() + dots.to_f64()) % dots.to_f64()
+                let glow = 1.0f32 - (phase.to_f32() / dots.to_f32())
+                let a = (70.0f32 + 185.0f32 * glow).to_u8()
+                c.fill_circle(dx, dy, r * (0.14f32 + 0.08f32 * glow), Rgba.with_alpha(accent, a))
+            }
+        }
+        .Streaming => {
+            let spacing = r * 0.62f32
+            for i in 0..3u32 {
+                let ox = (i.to_f32() - 1.0f32) * spacing
+                let bounce = if ctx.a11y.reduce_motion {
+                    0.0f32
+                } else {
+                    std.f64.sin(t * 7.5 - i.to_f64() * 0.9).to_f32() * r * 0.26f32
+                }
+                let bright = if ctx.a11y.reduce_motion {
+                    0.8f32
+                } else {
+                    (0.55 + 0.45 * std.f64.cos(t * 7.5 - i.to_f64() * 0.9)).to_f32()
+                }
+                c.fill_circle(cx + ox, cy + bounce, r * 0.22f32, Rgba.with_alpha(accent, (120.0f32 + 135.0f32 * bright).to_u8()))
+            }
+        }
+        .Verifying => {
+            let p = if ctx.a11y.reduce_motion { 0.72f32 } else { (0.35 + 0.60 * (0.5 + 0.5 * std.f64.sin(t * 3.4))).to_f32() }
+            c.stroke_ring(cx, cy, r * 0.72f32, 1.8f32, p, Rgba.with_alpha(accent, 65u8), accent)
+            c.fill_circle(cx, cy, r * 0.24f32, Rgba.lerp(accent, WHITE, 0.3f32))
+        }
+        .Done => {
+            c.fill_circle(cx, cy, r * 0.78f32, accent)
+            draw_line_dots(mut c, cx - r * 0.34f32, cy + r * 0.04f32, cx - r * 0.08f32, cy + r * 0.30f32, r * 0.11f32, WHITE)
+            draw_line_dots(mut c, cx - r * 0.08f32, cy + r * 0.30f32, cx + r * 0.36f32, cy - r * 0.24f32, r * 0.11f32, WHITE)
+        }
+        .Error => {
+            c.fill_circle(cx, cy, r * 0.78f32, accent)
+            let d = r * 0.30f32
+            draw_line_dots(mut c, cx - d, cy - d, cx + d, cy + d, r * 0.10f32, WHITE)
+            draw_line_dots(mut c, cx - d, cy + d, cx + d, cy - d, r * 0.10f32, WHITE)
+        }
+    }
+}
+
+/// Renders an AI activity indicator with optional custom SVG/GIF/clip frame,
+/// built-in animated orb/dots, WCAG-checked label, optional elapsed timer, and semantic node.
+pub fn draw_ai_indicator(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    state: AiState,
+    label: str,
+    custom_media: Option<MediaFrame>,
+    show_timer: bool,
+) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    let bg_avg = c.sample_region_avg(rect)
+    let preferred_fg = match ctx.brightness {
+        .Light => Rgba.rgb(24u8, 24u8, 32u8)
+        .Dark => Rgba.rgb(240u8, 242u8, 248u8)
+    }
+    let min_ratio = if ctx.a11y.high_contrast { 7.0 } else { 4.5 }
+    let fg = ensure_contrast(preferred_fg, bg_avg, min_ratio)
+    let muted_fg = ensure_contrast(Rgba.lerp(preferred_fg, bg_avg, 0.28f32), bg_avg, 4.5)
+
+    let pad_x = 6
+    let icon_size_i = if rect.h.to_i32() > 10 {
+        let s = rect.h.to_i32() - 6
+        if s > 24 { 24 } else { s }
+    } else {
+        if rect.h.to_i32() > 4 { rect.h.to_i32() - 2 } else { 4 }
+    }
+    let icon_x = rect.x + pad_x
+    let icon_y = rect.y + (rect.h.to_i32() - icon_size_i) / 2
+
+    if custom_media is .Some(frame) {
+        let slot = Rect { x: icon_x, y: icon_y, w: icon_size_i.to_u32(), h: icon_size_i.to_u32() }
+        blit_media_fit(mut c, slot, frame)
+    } else {
+        let cx = icon_x.to_f32() + icon_size_i.to_f32() * 0.5f32
+        let cy = rect.y.to_f32() + rect.h.to_f32() * 0.5f32
+        draw_ai_glyph(mut c, ctx, cx, cy, icon_size_i.to_f32(), state)
+    }
+
+    let display_label = if label.len() > 0 { label } else { AiState.label(state) }
+    let scale = if rect.h >= 34u32 && rect.w >= 180u32 { 2u32 } else { 1u32 }
+    let text_h = 7 * scale.to_i32()
+    let text_y = rect.y + (rect.h.to_i32() - text_h) / 2
+    let text_x = icon_x + icon_size_i + 6
+
+    let elapsed = format_elapsed_ms(ctx.clock_ms)
+    let timer_w = if show_timer { measure_text(elapsed, scale).to_i32() } else { 0 }
+    if show_timer && rect.w.to_i32() > (text_x - rect.x) + timer_w + 10 {
+        let timer_x = rect.x + rect.w.to_i32() - pad_x - timer_w
+        c.draw_text(timer_x, text_y, elapsed, scale, muted_fg)
+    }
+    if rect.w.to_i32() > (text_x - rect.x) + 6 {
+        c.draw_text(text_x, text_y, display_label, scale, fg)
+    }
+
+    let sem_state = if show_timer {
+        "${AiState.label(state)} $elapsed"
+    } else {
+        AiState.label(state)
+    }
+    c.record_semantic("ai_status", display_label, sem_state, rect, 0u32)
+}

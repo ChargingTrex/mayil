@@ -1,0 +1,603 @@
+/// Material 3 (Material You) tonal palette and widget renderers for `mayil`.
+/// Supports solid tonal surfaces, glassmorphic backdrop surfaces, nested glass reuse,
+/// WCAG contrast enforcement, and semantic tree recording.
+namespace mayil
+
+/// Material 3 tonal color roles derived from a seed color and brightness.
+@derive(Copy, Eq, Show)
+pub struct M3Palette {
+    pub primary: Rgba
+    pub on_primary: Rgba
+    pub primary_container: Rgba
+    pub on_primary_container: Rgba
+    pub secondary: Rgba
+    pub secondary_container: Rgba
+    pub surface: Rgba
+    pub surface_container: Rgba
+    pub surface_container_high: Rgba
+    pub on_surface: Rgba
+    pub on_surface_variant: Rgba
+    pub outline: Rgba
+    pub error: Rgba
+}
+
+/// Visual emphasis variants for Material 3 buttons.
+@derive(Copy, Eq, Show)
+pub enum M3ButtonKind { Filled, Tonal, Outlined, Text }
+
+/// Container variants for Material 3 cards.
+@derive(Copy, Eq, Show)
+pub enum M3CardKind { Elevated, Filled, Outlined }
+
+priv fn m3_tune_tone_for_contrast(bg: Rgba, toward: Rgba, min_ratio: f64) -> Rgba {
+    let best = bg
+    let step: u32 = 0u32
+    while step <= 10u32 {
+        let candidate = Rgba.lerp(bg, toward, step.to_f32() / 10.0f32)
+        let wr = wcag_contrast(WHITE, candidate)
+        let br = wcag_contrast(BLACK, candidate)
+        let max_r = if wr >= br { wr } else { br }
+        if max_r >= min_ratio {
+            return candidate
+        }
+        best = candidate
+        step += 1u32
+    }
+    best
+}
+
+/// Generates a tonal Material 3 palette from `seed`, `brightness`, and `high_contrast`.
+pub fn M3Palette.from_seed(seed: Rgba, brightness: Brightness, high_contrast: bool) -> M3Palette {
+    let min_ratio = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let primary_mix = if high_contrast { 0.42f32 } else { 0.18f32 }
+            let primary = m3_tune_tone_for_contrast(Rgba.lerp(seed, BLACK, primary_mix), BLACK, min_ratio)
+            let on_primary = ensure_contrast(WHITE, primary, min_ratio)
+            let pc_mix = if high_contrast { 0.30f32 } else { 0.22f32 }
+            let primary_container = m3_tune_tone_for_contrast(Rgba.lerp(WHITE, seed, pc_mix), WHITE, min_ratio)
+            let opc_seed = Rgba.lerp(seed, BLACK, if high_contrast { 0.72f32 } else { 0.56f32 })
+            let on_primary_container = ensure_contrast(opc_seed, primary_container, min_ratio)
+            let secondary = Rgba.lerp(seed, Rgba.rgb(98u8, 91u8, 113u8), 0.55f32)
+            let secondary_container = Rgba.lerp(Rgba.rgb(232u8, 222u8, 248u8), seed, 0.15f32)
+            let surface = if high_contrast {
+                WHITE
+            } else {
+                Rgba.lerp(Rgba.rgb(254u8, 247u8, 255u8), seed, 0.03f32)
+            }
+            let surface_container = Rgba.lerp(Rgba.rgb(243u8, 237u8, 247u8), seed, 0.05f32)
+            let surface_container_high = Rgba.lerp(Rgba.rgb(236u8, 230u8, 240u8), seed, 0.07f32)
+            let on_surface = ensure_contrast(
+                ensure_contrast(Rgba.rgb(29u8, 27u8, 32u8), surface, min_ratio),
+                surface_container_high,
+                min_ratio,
+            )
+            let on_surface_variant = ensure_contrast(
+                Rgba.rgb(73u8, 69u8, 79u8),
+                surface_container_high,
+                min_ratio,
+            )
+            let outline = if high_contrast {
+                Rgba.rgb(40u8, 36u8, 48u8)
+            } else {
+                Rgba.rgb(121u8, 116u8, 126u8)
+            }
+            let error = if high_contrast {
+                Rgba.rgb(140u8, 0u8, 9u8)
+            } else {
+                Rgba.rgb(179u8, 38u8, 30u8)
+            }
+            M3Palette {
+                primary: primary
+                on_primary: on_primary
+                primary_container: primary_container
+                on_primary_container: on_primary_container
+                secondary: secondary
+                secondary_container: secondary_container
+                surface: surface
+                surface_container: surface_container
+                surface_container_high: surface_container_high
+                on_surface: on_surface
+                on_surface_variant: on_surface_variant
+                outline: outline
+                error: error
+            }
+        }
+        .Dark => {
+            let primary_mix = if high_contrast { 0.62f32 } else { 0.44f32 }
+            let primary = m3_tune_tone_for_contrast(Rgba.lerp(seed, WHITE, primary_mix), WHITE, min_ratio)
+            let on_primary = ensure_contrast(Rgba.lerp(seed, BLACK, 0.72f32), primary, min_ratio)
+            let pc_mix = if high_contrast { 0.44f32 } else { 0.36f32 }
+            let primary_container = m3_tune_tone_for_contrast(Rgba.lerp(Rgba.rgb(30u8, 26u8, 40u8), seed, pc_mix), BLACK, min_ratio)
+            let on_primary_container = ensure_contrast(Rgba.lerp(seed, WHITE, 0.74f32), primary_container, min_ratio)
+            let secondary = Rgba.lerp(seed, Rgba.rgb(204u8, 194u8, 220u8), 0.55f32)
+            let secondary_container = Rgba.lerp(Rgba.rgb(51u8, 45u8, 65u8), seed, 0.20f32)
+            let surface = if high_contrast {
+                Rgba.rgb(10u8, 10u8, 14u8)
+            } else {
+                Rgba.lerp(Rgba.rgb(20u8, 18u8, 24u8), seed, 0.05f32)
+            }
+            let surface_container = Rgba.lerp(Rgba.rgb(33u8, 31u8, 38u8), seed, 0.07f32)
+            let surface_container_high = Rgba.lerp(Rgba.rgb(43u8, 41u8, 48u8), seed, 0.09f32)
+            let on_surface = ensure_contrast(
+                ensure_contrast(Rgba.rgb(230u8, 224u8, 233u8), surface, min_ratio),
+                surface_container_high,
+                min_ratio,
+            )
+            let on_surface_variant = ensure_contrast(
+                Rgba.rgb(202u8, 196u8, 208u8),
+                surface_container_high,
+                min_ratio,
+            )
+            let outline = if high_contrast {
+                Rgba.rgb(220u8, 216u8, 228u8)
+            } else {
+                Rgba.rgb(147u8, 143u8, 153u8)
+            }
+            let error = if high_contrast {
+                Rgba.rgb(255u8, 180u8, 171u8)
+            } else {
+                Rgba.rgb(242u8, 184u8, 181u8)
+            }
+            M3Palette {
+                primary: primary
+                on_primary: on_primary
+                primary_container: primary_container
+                on_primary_container: on_primary_container
+                secondary: secondary
+                secondary_container: secondary_container
+                surface: surface
+                surface_container: surface_container
+                surface_container_high: surface_container_high
+                on_surface: on_surface
+                on_surface_variant: on_surface_variant
+                outline: outline
+                error: error
+            }
+        }
+    }
+}
+
+priv fn m3_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn m3_min_u32(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+priv fn m3_max_u32(a: u32, b: u32) -> u32 {
+    if a > b { a } else { b }
+}
+
+priv fn m3_min_ratio(ctx: MayilContext) -> f64 {
+    if ctx.a11y.high_contrast { 7.0 } else { 4.5 }
+}
+
+priv fn m3_center_x(rect: Rect, text: str, scale: u32) -> i32 {
+    let tw = measure_text(text, scale)
+    if tw >= rect.w {
+        rect.x
+    } else {
+        rect.x + ((rect.w - tw) / 2u32).to_i32()
+    }
+}
+
+priv fn m3_center_y(rect: Rect, scale: u32) -> i32 {
+    let th = 7u32 * scale
+    if th >= rect.h {
+        rect.y
+    } else {
+        rect.y + ((rect.h - th) / 2u32).to_i32()
+    }
+}
+
+priv fn m3_percent(value: f32) -> u32 {
+    let k = m3_clamp_f32(value, 0.0f32, 1.0f32)
+    (k * 100.0f32 + 0.5f32).to_u32()
+}
+
+priv fn m3_draw_surface(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    radius: f32,
+    preset: GlassPreset,
+    accent: Rgba,
+    solid_fill: Rgba,
+) {
+    if ctx.surface == .Glass {
+        let spec = GlassSpec.from_preset(preset, ctx.brightness, accent)
+        draw_glass_surface(mut c, ctx, rect, radius, false, spec, solid_fill)
+    } else {
+        c.fill_rounded_rect(rect, radius, false, solid_fill)
+    }
+}
+
+priv fn m3_draw_accent_surface(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    radius: f32,
+    accent: Rgba,
+    opacity: f32,
+) {
+    if ctx.surface == .Glass {
+        if ctx.a11y.reduce_transparency {
+            c.fill_rounded_rect(rect, radius, false, accent)
+        } else if ctx.glass_depth > 0u32 {
+            // Preserve vivid active accent inside nested glass containers without washout.
+            let alpha = (m3_clamp_f32(opacity, 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+            c.fill_rounded_rect(rect, radius, false, Rgba.with_alpha(accent, alpha))
+            let rim = match ctx.brightness {
+                .Light => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 150u8 }
+                .Dark => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 96u8 }
+            }
+            c.stroke_rounded_rect(rect, radius, false, 1.0f32, rim)
+        } else {
+            let base = GlassSpec.from_preset(.Thin, ctx.brightness, accent)
+            let spec = GlassSpec {
+                blur_radius: base.blur_radius
+                tint: accent
+                tint_opacity: m3_clamp_f32(opacity, 0.0f32, 1.0f32)
+                saturation_boost: 1.35f32
+                noise_grain: base.noise_grain
+                specular_border: true
+                refraction: base.refraction
+            }
+            draw_glass_surface(mut c, ctx, rect, radius, false, spec, accent)
+        }
+    } else {
+        c.fill_rounded_rect(rect, radius, false, accent)
+    }
+}
+
+/// Draws a Material 3 pill button and records its semantic node.
+pub fn draw_m3_button(mut c: Canvas, ctx: MayilContext, rect: Rect, label: str, kind: M3ButtonKind) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let radius = (rect.h.to_f32() * 0.5f32)
+    let state_name = match kind {
+        .Filled => "filled"
+        .Tonal => "tonal"
+        .Outlined => "outlined"
+        .Text => "text"
+    }
+    let desired_fg = match kind {
+        .Filled => {
+            m3_draw_accent_surface(mut c, ctx, rect, radius, pal.primary, 0.72f32)
+            pal.on_primary
+        }
+        .Tonal => {
+            m3_draw_surface(mut c, ctx, rect, radius, .Thin, pal.secondary_container, pal.secondary_container)
+            pal.on_primary_container
+        }
+        .Outlined => {
+            if ctx.surface == .Glass {
+                m3_draw_surface(mut c, ctx, rect, radius, .UltraThin, pal.surface_container, pal.surface)
+            } else {
+                c.fill_rounded_rect(rect, radius, false, pal.surface)
+            }
+            c.stroke_rounded_rect(rect, radius, false, if ctx.a11y.high_contrast { 1.8f32 } else { 1.0f32 }, pal.outline)
+            pal.primary
+        }
+        .Text => {
+            if ctx.surface == .Glass {
+                let spec = GlassSpec.from_preset(.UltraThin, ctx.brightness, pal.primary)
+                draw_glass_surface(mut c, ctx, rect, radius, false, spec, CLEAR)
+            }
+            pal.primary
+        }
+    }
+    if ctx.a11y.high_contrast && kind != .Outlined && kind != .Text {
+        c.stroke_rounded_rect(rect, radius, false, 1.5f32, pal.outline)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let fg = ensure_contrast(desired_fg, bg_avg, m3_min_ratio(ctx))
+    let scale = if rect.h >= 38u32 { 2u32 } else { 1u32 }
+    let tx = m3_center_x(rect, label, scale)
+    let ty = m3_center_y(rect, scale)
+    c.draw_text(tx, ty, label, scale, fg)
+    c.record_semantic("m3.button", label, state_name, rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 card and returns `ctx.deeper_glass()` so nested widgets reuse its blur.
+pub fn draw_m3_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+    kind: M3CardKind,
+) -> MayilContext {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 16.0f32
+    let state_name = match kind {
+        .Elevated => {
+            let shadow = Rect { x: rect.x, y: rect.y + 3, w: rect.w, h: rect.h }
+            c.fill_rounded_rect(shadow, radius, false, Rgba.with_alpha(BLACK, 48u8))
+            m3_draw_surface(mut c, ctx, rect, radius, .Regular, pal.surface_container_high, pal.surface_container)
+            "elevated"
+        }
+        .Filled => {
+            m3_draw_surface(mut c, ctx, rect, radius, .Regular, pal.surface_container_high, pal.surface_container_high)
+            "filled"
+        }
+        .Outlined => {
+            m3_draw_surface(mut c, ctx, rect, radius, .Thin, pal.surface, pal.surface)
+            c.stroke_rounded_rect(rect, radius, false, if ctx.a11y.high_contrast { 1.8f32 } else { 1.0f32 }, pal.outline)
+            "outlined"
+        }
+    }
+    if ctx.a11y.high_contrast && kind != .Outlined {
+        c.stroke_rounded_rect(rect, radius, false, 1.5f32, pal.outline)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = m3_min_ratio(ctx)
+    let title_fg = ensure_contrast(pal.on_surface, bg_avg, min_r)
+    let sub_fg = ensure_contrast(pal.on_surface_variant, bg_avg, min_r)
+    let pad_x = rect.x + 14
+    let pad_y = rect.y + 12
+    c.draw_text(pad_x, pad_y, title, 2u32, title_fg)
+    if subtitle.len() > 0 {
+        c.draw_text(pad_x, pad_y + 20, subtitle, 1u32, sub_fg)
+    }
+    c.record_semantic("m3.card", title, state_name, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws a Material 3 toggle switch with optional adjacent label.
+pub fn draw_m3_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let track_h = m3_min_u32(rect.h, 32u32)
+    let track_w = m3_min_u32(rect.w, 52u32)
+    let track_y = rect.y + ((rect.h - track_h) / 2u32).to_i32()
+    let track = Rect { x: rect.x, y: track_y, w: track_w, h: track_h }
+    let radius = track_h.to_f32() * 0.5f32
+    if on {
+        m3_draw_accent_surface(mut c, ctx, track, radius, pal.primary, 0.80f32)
+    } else {
+        m3_draw_surface(mut c, ctx, track, radius, .Thin, pal.surface_container_high, pal.surface_container_high)
+    }
+    if !on || ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(track, radius, false, 1.5f32, pal.outline)
+    }
+    let cy = track_y.to_f32() + track_h.to_f32() * 0.5f32
+    let thumb_r = if on { track_h.to_f32() * 0.36f32 } else { track_h.to_f32() * 0.26f32 }
+    let pad = track_h.to_f32() * 0.5f32
+    let cx = if on {
+        rect.x.to_f32() + track_w.to_f32() - pad
+    } else {
+        rect.x.to_f32() + pad
+    }
+    let thumb_color = if on { pal.on_primary } else { pal.outline }
+    let bg_avg = c.sample_region_avg(track)
+    let safe_thumb = ensure_contrast(thumb_color, bg_avg, 3.0)
+    c.fill_circle(cx, cy, thumb_r, safe_thumb)
+    if label.len() > 0 && rect.w > track_w + 10u32 {
+        let lx = rect.x + track_w.to_i32() + 10
+        let ly = m3_center_y(rect, 1u32)
+        let label_rect = Rect { x: lx, y: rect.y, w: rect.w - track_w - 10u32, h: rect.h }
+        let lbg = c.sample_region_avg(label_rect)
+        let lfg = ensure_contrast(pal.on_surface, lbg, m3_min_ratio(ctx))
+        c.draw_text(lx, ly, label, 1u32, lfg)
+    }
+    let st = if on { "on" } else { "off" }
+    c.record_semantic("m3.switch", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 horizontal slider with active track, thumb, and percentage state.
+pub fn draw_m3_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let v = m3_clamp_f32(value, 0.0f32, 1.0f32)
+    let track_h = 6u32
+    let track_y = rect.y + ((rect.h - m3_min_u32(rect.h, track_h)) / 2u32).to_i32()
+    let thumb_r = 9.0f32
+    let usable_w = if rect.w > 18u32 { rect.w - 18u32 } else { 1u32 }
+    let start_x = rect.x + 9
+    let full_track = Rect { x: start_x, y: track_y, w: usable_w, h: track_h }
+    m3_draw_surface(mut c, ctx, full_track, 3.0f32, .Thin, pal.surface_container_high, pal.surface_container_high)
+    let active_w = (usable_w.to_f32() * v + 0.5f32).to_u32()
+    if active_w > 0u32 {
+        let active_track = Rect { x: start_x, y: track_y, w: active_w, h: track_h }
+        m3_draw_surface(mut c, ctx, active_track, 3.0f32, .Thin, pal.primary, pal.primary)
+    }
+    let thumb_cx = start_x.to_f32() + usable_w.to_f32() * v
+    let thumb_cy = track_y.to_f32() + track_h.to_f32() * 0.5f32
+    c.fill_circle(thumb_cx, thumb_cy, thumb_r, pal.primary)
+    if ctx.a11y.high_contrast {
+        c.fill_circle(thumb_cx, thumb_cy, thumb_r - 3.0f32, pal.on_primary)
+    }
+    if label.len() > 0 && rect.h >= 24u32 {
+        let bg_avg = c.sample_region_avg(rect)
+        let fg = ensure_contrast(pal.on_surface, bg_avg, m3_min_ratio(ctx))
+        c.draw_text(rect.x, rect.y, label, 1u32, fg)
+    }
+    let pct = m3_percent(v)
+    c.record_semantic("m3.slider", label, "${pct}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 filter/assist chip.
+pub fn draw_m3_chip(mut c: Canvas, ctx: MayilContext, rect: Rect, label: str, selected: bool) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 8.0f32
+    let fill = if selected { pal.secondary_container } else { pal.surface_container }
+    let preset = if selected { GlassPreset.Thin } else { GlassPreset.UltraThin }
+    m3_draw_surface(mut c, ctx, rect, radius, preset, fill, fill)
+    if !selected || ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, radius, false, 1.0f32, pal.outline)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let desired_fg = if selected { pal.on_primary_container } else { pal.on_surface_variant }
+    let fg = ensure_contrast(desired_fg, bg_avg, m3_min_ratio(ctx))
+    c.draw_text(m3_center_x(rect, label, 1u32), m3_center_y(rect, 1u32), label, 1u32, fg)
+    let st = if selected { "selected" } else { "unselected" }
+    c.record_semantic("m3.chip", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 Floating Action Button (squarish rounded container with glyph).
+pub fn draw_m3_fab(mut c: Canvas, ctx: MayilContext, rect: Rect, glyph: str, label: str) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 16.0f32
+    let shadow = Rect { x: rect.x, y: rect.y + 4, w: rect.w, h: rect.h }
+    c.fill_rounded_rect(shadow, radius, false, Rgba.with_alpha(BLACK, 64u8))
+    m3_draw_surface(mut c, ctx, rect, radius, .Regular, pal.primary_container, pal.primary_container)
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, radius, false, 1.5f32, pal.outline)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let fg = ensure_contrast(pal.on_primary_container, bg_avg, m3_min_ratio(ctx))
+    let scale = if rect.h >= 40u32 && glyph.len() <= 2 { 2u32 } else { 1u32 }
+    c.draw_text(m3_center_x(rect, glyph, scale), m3_center_y(rect, scale), glyph, scale, fg)
+    c.record_semantic("m3.fab", label, glyph, rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 linear progress indicator.
+pub fn draw_m3_progress_linear(mut c: Canvas, ctx: MayilContext, rect: Rect, progress: f32) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let p = m3_clamp_f32(progress, 0.0f32, 1.0f32)
+    let radius = rect.h.to_f32() * 0.5f32
+    m3_draw_surface(mut c, ctx, rect, radius, .UltraThin, pal.secondary_container, pal.secondary_container)
+    let fw = (rect.w.to_f32() * p + 0.5f32).to_u32()
+    if fw > 0u32 {
+        let filled = Rect { x: rect.x, y: rect.y, w: fw, h: rect.h }
+        m3_draw_surface(mut c, ctx, filled, radius, .Thin, pal.primary, pal.primary)
+    }
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, radius, false, 1.0f32, pal.outline)
+    }
+    let pct = m3_percent(p)
+    c.record_semantic("m3.progress_linear", "progress", "${pct}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 circular progress ring centered at `(cx, cy)`.
+pub fn draw_m3_progress_circular(
+    mut c: Canvas,
+    ctx: MayilContext,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    progress: f32,
+) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let p = m3_clamp_f32(progress, 0.0f32, 1.0f32)
+    let thickness = if radius >= 20.0f32 { 4.5f32 } else { 3.0f32 }
+    let d = (radius * 2.0f32 + thickness + 2.0f32).to_u32()
+    let bounds = Rect {
+        x: (cx - radius - thickness * 0.5f32).to_i32()
+        y: (cy - radius - thickness * 0.5f32).to_i32()
+        w: d
+        h: d
+    }
+    if ctx.surface == .Glass {
+        let back_spec = GlassSpec.from_preset(.UltraThin, ctx.brightness, pal.surface_container)
+        draw_glass_surface(mut c, ctx, bounds, d.to_f32() * 0.5f32, false, back_spec, pal.surface_container)
+    }
+    let track = if ctx.surface == .Glass && !ctx.a11y.reduce_transparency {
+        Rgba.with_alpha(pal.secondary_container, 140u8)
+    } else {
+        pal.secondary_container
+    }
+    c.stroke_ring(cx, cy, radius, thickness, p, track, pal.primary)
+    let pct = m3_percent(p)
+    c.record_semantic("m3.progress_circular", "progress", "${pct}%", bounds, ctx.glass_depth)
+}
+
+/// Draws a Material 3 outlined/filled text field with floating label and value.
+pub fn draw_m3_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 8.0f32
+    m3_draw_surface(mut c, ctx, rect, radius, .Thin, pal.surface_container_high, pal.surface_container_high)
+    let border_col = if focused { pal.primary } else { pal.outline }
+    let border_w = if focused || ctx.a11y.high_contrast { 2.0f32 } else { 1.0f32 }
+    c.stroke_rounded_rect(rect, radius, false, border_w, border_col)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = m3_min_ratio(ctx)
+    let label_fg = ensure_contrast(if focused { pal.primary } else { pal.on_surface_variant }, bg_avg, min_r)
+    let val_fg = ensure_contrast(pal.on_surface, bg_avg, min_r)
+    c.draw_text(rect.x + 10, rect.y + 6, label, 1u32, label_fg)
+    if value.len() > 0 {
+        c.draw_text(rect.x + 10, rect.y + 20, value, 1u32, val_fg)
+    }
+    if focused {
+        let cursor_x = rect.x + 10 + measure_text(value, 1u32).to_i32() + 2
+        let cursor = Rect { x: cursor_x, y: rect.y + 18, w: 2u32, h: 12u32 }
+        c.fill_rect(cursor, pal.primary)
+    }
+    let st = if focused { "focused:$value" } else { value }
+    c.record_semantic("m3.text_field", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 bottom navigation bar with active pill indicator.
+pub fn draw_m3_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    m3_draw_surface(mut c, ctx, rect, 0.0f32, .Regular, pal.surface_container, pal.surface_container)
+    let divider = Rect { x: rect.x, y: rect.y, w: rect.w, h: 1u32 }
+    c.fill_rect(divider, Rgba.with_alpha(pal.outline, 110u8))
+    let count = items.len()
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = m3_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                let pill_w = m3_max_u32(m3_min_u32(seg_w, 64u32), 24u32)
+                let pill_x = sx + ((seg_w - pill_w) / 2u32).to_i32()
+                let pill = Rect { x: pill_x, y: rect.y + 8, w: pill_w, h: 24u32 }
+                c.fill_rounded_rect(pill, 12.0f32, false, pal.secondary_container)
+            }
+            let desired = if is_active { pal.on_primary_container } else { pal.on_surface_variant }
+            let fg = ensure_contrast(desired, bg_avg, min_r)
+            let tx = m3_center_x(item_rect, items[i], 1u32)
+            let ty = rect.y + rect.h.to_i32() - 16
+            c.draw_text(tx, ty, items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("m3.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}
+
+/// Draws a Material 3 dialog with title, body copy, and nested confirm/cancel actions.
+pub fn draw_m3_dialog(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    body: str,
+    confirm_label: str,
+    cancel_label: str,
+) {
+    let pal = M3Palette.from_seed(ctx.seed, ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 24.0f32
+    let shadow = Rect { x: rect.x, y: rect.y + 6, w: rect.w, h: rect.h }
+    c.fill_rounded_rect(shadow, radius, false, Rgba.with_alpha(BLACK, 80u8))
+    m3_draw_surface(mut c, ctx, rect, radius, .Thick, pal.surface_container_high, pal.surface_container_high)
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, radius, false, 1.8f32, pal.outline)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = m3_min_ratio(ctx)
+    let title_fg = ensure_contrast(pal.on_surface, bg_avg, min_r)
+    let body_fg = ensure_contrast(pal.on_surface_variant, bg_avg, min_r)
+    c.draw_text(rect.x + 20, rect.y + 18, title, 2u32, title_fg)
+    c.draw_text(rect.x + 20, rect.y + 42, body, 1u32, body_fg)
+    c.record_semantic("m3.dialog", title, body, rect, ctx.glass_depth)
+
+    let child_ctx = ctx.deeper_glass()
+    let btn_h = 34u32
+    let btn_w = m3_min_u32(96u32, rect.w / 3u32)
+    let btn_y = rect.y + rect.h.to_i32() - btn_h.to_i32() - 14
+    let confirm_rect = Rect { x: rect.x + rect.w.to_i32() - btn_w.to_i32() - 16, y: btn_y, w: btn_w, h: btn_h }
+    let cancel_rect = Rect { x: confirm_rect.x - btn_w.to_i32() - 8, y: btn_y, w: btn_w, h: btn_h }
+    draw_m3_button(mut c, child_ctx, cancel_rect, cancel_label, .Text)
+    draw_m3_button(mut c, child_ctx, confirm_rect, confirm_label, .Filled)
+}

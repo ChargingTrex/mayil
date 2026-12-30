@@ -1,0 +1,269 @@
+/// Tests for `mayil` rich media (SVG, GIF, sprite-sheet clips), AI status indicators,
+/// Dynamic Island activity queue, spring morphing, and rendering across surfaces/states.
+namespace mayil
+
+priv fn bytes_from(text: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str(text)
+    let v = b.view_of()
+    let out: Vec<u8> = Vec.with_capacity(v.len())
+    for i in 0..v.len() {
+        out.push(v[i])
+    }
+    out
+}
+
+priv fn make_two_frame_gif() -> Vec<u8> {
+    // Minimal 1x1 2-frame GIF89a: frame 0 = red (0ms -> 100ms), frame 1 = blue (150ms), infinite loop.
+    [
+        // Header: "GIF89a"
+        0x47u8, 0x49u8, 0x46u8, 0x38u8, 0x39u8, 0x61u8,
+        // Logical Screen Descriptor: 1x1, GCT flag + size=2 colors
+        0x01u8, 0x00u8, 0x01u8, 0x00u8, 0x80u8, 0x00u8, 0x00u8,
+        // Global Color Table: index 0 = red, index 1 = blue
+        0xFFu8, 0x00u8, 0x00u8,
+        0x00u8, 0x00u8, 0xFFu8,
+        // NETSCAPE2.0 application extension (loop_count = 0 => forever)
+        0x21u8, 0xFFu8, 0x0Bu8,
+        0x4Eu8, 0x45u8, 0x54u8, 0x53u8, 0x43u8, 0x41u8, 0x50u8, 0x45u8, 0x32u8, 0x2Eu8, 0x30u8,
+        0x03u8, 0x01u8, 0x00u8, 0x00u8, 0x00u8,
+        // Frame 0 GCE (delay = 0cs -> normalized to 100ms)
+        0x21u8, 0xF9u8, 0x04u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+        // Frame 0 Image Descriptor (0,0 1x1)
+        0x2Cu8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x01u8, 0x00u8, 0x01u8, 0x00u8, 0x00u8,
+        // Frame 0 LZW (min_code=2, Clear=4, idx=0, EOI=5)
+        0x02u8, 0x02u8, 0x44u8, 0x01u8, 0x00u8,
+        // Frame 1 GCE (delay = 15cs = 150ms)
+        0x21u8, 0xF9u8, 0x04u8, 0x00u8, 0x0Fu8, 0x00u8, 0x00u8, 0x00u8,
+        // Frame 1 Image Descriptor (0,0 1x1)
+        0x2Cu8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x01u8, 0x00u8, 0x01u8, 0x00u8, 0x00u8,
+        // Frame 1 LZW (min_code=2, Clear=4, idx=1, EOI=5)
+        0x02u8, 0x02u8, 0x4Cu8, 0x01u8, 0x00u8,
+        // Trailer
+        0x3Bu8,
+    ]
+}
+
+priv fn make_solid_frame(w: u32, h: u32, col: Rgba) -> MediaFrame {
+    let px: Vec<u8> = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
+    for _ in 0..(w.to_u64() * h.to_u64()) {
+        px.push(col.r)
+        px.push(col.g)
+        px.push(col.b)
+        px.push(col.a)
+    }
+    MediaFrame { width: w, height: h, pixels: px }
+}
+
+priv fn pixels_differ(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return true }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return true }
+    }
+    false
+}
+
+priv fn make_activity(id: str, prio: u32, title: str) -> IslandActivity {
+    IslandActivity {
+        id: id.clone()
+        priority: prio
+        leading: .Some(.AiStatus { state: .Thinking, label: "", custom_media: .None })
+        trailing: .Some(.Timer { start_ms: 0, countdown_ms: .None, accent: Rgba.rgb(120u8, 220u8, 255u8) })
+        minimal: .Some(.ProgressRing { progress: 0.65f32, accent: Rgba.rgb(139u8, 92u8, 246u8) })
+        expanded_title: title.clone()
+        expanded_body: [
+            .Text { text: "Indexing workspace", color: .None },
+            .Waveform { bars: 10u32, accent: Rgba.rgb(6u8, 182u8, 212u8) },
+            .Sparkline { values: [0.2f32, 0.5f32, 0.35f32, 0.9f32, 0.7f32], accent: Rgba.rgb(16u8, 185u8, 129u8) },
+            .ProgressBar { progress: 0.72f32, accent: Rgba.rgb(139u8, 92u8, 246u8) },
+            .Badge { text: "LIVE", bg: Rgba.rgb(239u8, 68u8, 68u8), fg: WHITE },
+            .Media { frame: make_solid_frame(16u32, 16u32, Rgba.rgb(99u8, 102u8, 241u8)) },
+        ]
+        expanded_actions: [
+            .ActionButton { label: "Pause", bg: Rgba.rgb(55u8, 65u8, 81u8), fg: WHITE },
+            .ActionButton { label: "Open", bg: Rgba.rgb(103u8, 80u8, 164u8), fg: WHITE },
+        ]
+        bottom_progress: .Some(0.72f32)
+    }
+}
+
+test "render_svg rasterizes and applies tint preserving alpha" {
+    let raw_svg = bytes_from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" fill=\"#ffffff\"/><rect x=\"10\" y=\"10\" width=\"4\" height=\"4\" fill=\"#000000\"/></svg>")
+    let plain = render_svg(raw_svg.view_of(), 24u32, 24u32, .None)?
+    assert(plain.width == 24u32)
+    assert(plain.height == 24u32)
+    let corner_a = plain.pixels[3]
+    let white_idx: u64 = (5 * 24 + 5) * 4
+    let dark_idx: u64 = (12 * 24 + 12) * 4
+    assert(corner_a == 0u8)
+    assert(plain.pixels[white_idx + 3] == 255u8)
+
+    let tint = Rgba.rgb(16u8, 185u8, 129u8)
+    let tinted = render_svg(raw_svg.view_of(), 24u32, 24u32, .Some(tint))?
+    assert(tinted.pixels[3] == 0u8)
+    assert(tinted.pixels[white_idx] == 16u8)
+    assert(tinted.pixels[white_idx + 1] == 185u8)
+    assert(tinted.pixels[white_idx + 2] == 129u8)
+    assert(tinted.pixels[white_idx + 3] == 255u8)
+    // Dark inner stroke stays dark under luminance-preserving tint.
+    assert(tinted.pixels[dark_idx] == 0u8)
+    assert(tinted.pixels[dark_idx + 3] == 255u8)
+}
+
+test "MayilGif decodes multi-frame GIF, normalizes delay, seeks, and honors reduce_motion" {
+    let data = make_two_frame_gif()
+    let gif = MayilGif.decode(data.view_of())?
+    assert(gif.width == 1u32)
+    assert(gif.height == 1u32)
+    assert(gif.frames.len() == 2)
+    assert(gif.delays_ms[0] == 100u32)
+    assert(gif.delays_ms[1] == 150u32)
+    assert(gif.loop_count == .Some(0u32))
+
+    let f0 = gif.frame_at(20, false)?
+    assert(f0.pixels[0] == 255u8 && f0.pixels[2] == 0u8)
+
+    let f1 = gif.frame_at(120, false)?
+    assert(f1.pixels[0] == 0u8 && f1.pixels[2] == 255u8)
+
+    // Loops back to frame 0 after 250ms total cycle.
+    let wrapped = gif.frame_at(260, false)?
+    assert(wrapped.pixels[0] == 255u8 && wrapped.pixels[2] == 0u8)
+
+    // Reduce motion pins to frame 0 even at frame 1 timestamp.
+    let static_f = gif.frame_at(120, true)?
+    assert(static_f.pixels[0] == 255u8 && static_f.pixels[2] == 0u8)
+}
+
+test "MayilClip slices sprite sheet and seeks with looping and reduce_motion" {
+    // 4x2 sprite sheet with two 2x2 frames: left = red, right = green.
+    let px: Vec<u8> = []
+    for _ in 0..2 {
+        for x in 0..4 {
+            if x < 2 {
+                px.push(255u8); px.push(0u8); px.push(0u8); px.push(255u8)
+            } else {
+                px.push(0u8); px.push(255u8); px.push(0u8); px.push(255u8)
+            }
+        }
+    }
+    let sheet = MediaFrame { width: 4u32, height: 2u32, pixels: px }
+    let clip = MayilClip.from_sprite_sheet(sheet, 2u32, 2u32, 2u32, 10u32, true)?
+    assert(clip.frames.len() == 2)
+
+    let a = clip.frame_at(0, false)?
+    let b = clip.frame_at(100, false)?
+    let c_loop = clip.frame_at(200, false)?
+    let rm = clip.frame_at(100, true)?
+
+    assert(a.pixels[0] == 255u8 && a.pixels[1] == 0u8)
+    assert(b.pixels[0] == 0u8 && b.pixels[1] == 255u8)
+    assert(c_loop.pixels[0] == 255u8 && c_loop.pixels[1] == 0u8)
+    assert(rm.pixels[0] == 255u8 && rm.pixels[1] == 0u8)
+
+    // Non-looping clip clamps to final frame.
+    let once = MayilClip.from_frames(2u32, 2u32, 10u32, false, clip.frames)?
+    let end_f = once.frame_at(5000, false)?
+    assert(end_f.pixels[0] == 0u8 && end_f.pixels[1] == 255u8)
+}
+
+test "draw_ai_indicator animates Thinking, freezes on reduce_motion, and records semantics" {
+    let rect = Rect { x: 10, y: 10, w: 220u32, h: 36u32 }
+    let bg = Rgba.rgb(18u8, 20u8, 28u8)
+
+    let c0 = Canvas.new(240u32, 60u32, bg)?
+    let c1 = Canvas.new(240u32, 60u32, bg)?
+    draw_ai_indicator(mut c0, MayilContext { clock_ms: 0 }, rect, .Thinking, "Analyzing", .None, true)
+    draw_ai_indicator(mut c1, MayilContext { clock_ms: 420 }, rect, .Thinking, "Analyzing", .None, true)
+    assert(pixels_differ(c0.pixels.view_of(), c1.pixels.view_of()))
+    assert(c0.semantics.len() == 1)
+    assert(c0.semantics[0].role == "ai_status")
+
+    let r0 = Canvas.new(240u32, 60u32, bg)?
+    let r1 = Canvas.new(240u32, 60u32, bg)?
+    let rm_a11y = Accessibility { reduce_motion: true }
+    draw_ai_indicator(mut r0, MayilContext { clock_ms: 0, a11y: rm_a11y }, rect, .Thinking, "", .None, false)
+    draw_ai_indicator(mut r1, MayilContext { clock_ms: 420, a11y: rm_a11y }, rect, .Thinking, "", .None, false)
+    assert(!pixels_differ(r0.pixels.view_of(), r1.pixels.view_of()))
+
+    let done_c = Canvas.new(240u32, 60u32, bg)?
+    draw_ai_indicator(mut done_c, MayilContext { clock_ms: 65_000 }, rect, .Done, "", .None, true)
+    assert(done_c.semantics[0].state == "Done 1:05")
+    assert(format_elapsed_ms(2400) == "2.4s")
+    assert(format_elapsed_ms(65_000) == "1:05")
+}
+
+test "IslandQueue manages push, replace, priority, cycle, and dismiss safely" {
+    let q = IslandQueue.new()
+    assert(q.len() == 0)
+    assert(q.active() is .None)
+
+    q.push(make_activity("timer", 10u32, "Timer"))
+    assert(q.len() == 1)
+    let .Some(a0) = q.active() else { assert(false); return }
+    assert(a0.id == "timer")
+
+    // Higher priority takes focus.
+    q.push(make_activity("ai", 50u32, "AI Agent"))
+    assert(q.len() == 2)
+    let .Some(a1) = q.active() else { assert(false); return }
+    assert(a1.id == "ai")
+
+    // Same id replaces in place without growing len.
+    q.push(make_activity("timer", 10u32, "Updated Timer"))
+    assert(q.len() == 2)
+
+    // Cycle wraps cleanly.
+    q.cycle_next()
+    let .Some(a2) = q.active() else { assert(false); return }
+    assert(a2.id == "timer")
+    assert(a2.expanded_title == "Updated Timer")
+
+    q.cycle_prev()
+    let .Some(a3) = q.active() else { assert(false); return }
+    assert(a3.id == "ai")
+
+    // Dismiss removes target and keeps queue valid.
+    q.dismiss("ai")
+    assert(q.len() == 1)
+    let .Some(a4) = q.active() else { assert(false); return }
+    assert(a4.id == "timer")
+
+    q.dismiss("timer")
+    assert(q.len() == 0)
+    assert(q.active() is .None)
+}
+
+test "island_morph_progress uses motion.MORPH and honors reduce_motion" {
+    assert(island_morph_progress(.Compact, .Expanded, 50, true) == 1.0f32)
+    assert(island_morph_progress(.Compact, .Compact, 50, false) == 1.0f32)
+    let p0 = island_morph_progress(.Compact, .Expanded, 0, false)
+    let p_mid = island_morph_progress(.Compact, .Expanded, 120, false)
+    let p_end = island_morph_progress(.Compact, .Expanded, 1200, false)
+    assert(p0 < 0.05f32)
+    assert(p_mid > 0.1f32)
+    assert(p_end > 0.95f32 && p_end < 1.05f32)
+}
+
+test "draw_dynamic_island renders Minimal, Compact, and Expanded across OledBlack and LiquidGlass" {
+    let cutout = CutoutConfig { x: 165, y: 12, w: 60u32, h: 20u32, style: .Pill }
+    let bg = Rgba.rgb(42u8, 66u8, 124u8)
+    let ctx = MayilContext { clock_ms: 4200, brightness: .Dark, surface: .Glass }
+
+    let c_min = Canvas.new(390u32, 280u32, bg)?
+    draw_dynamic_island(mut c_min, ctx, 390u32, cutout, .OledBlack, .Minimal, 1.0f32, make_activity("a", 1u32, "Agent"))
+    assert(c_min.semantics.len() >= 1)
+
+    let c_cmp = Canvas.new(390u32, 280u32, bg)?
+    draw_dynamic_island(mut c_cmp, ctx, 390u32, cutout, .OledBlack, .Compact, 1.0f32, make_activity("a", 1u32, "Agent"))
+    assert(pixels_differ(c_min.pixels.view_of(), c_cmp.pixels.view_of()))
+
+    let c_exp_oled = Canvas.new(390u32, 340u32, bg)?
+    draw_dynamic_island(mut c_exp_oled, ctx, 390u32, cutout, .OledBlack, .Expanded, 1.0f32, make_activity("a", 1u32, "AI Running"))
+    assert(c_exp_oled.semantics.len() >= 3)
+
+    let c_exp_glass = Canvas.new(390u32, 340u32, bg)?
+    c_exp_glass.fill_gradient_v(Rect { x: 0, y: 0, w: 390u32, h: 340u32 }, Rgba.rgb(236u8, 72u8, 153u8), Rgba.rgb(59u8, 130u8, 246u8))
+    draw_dynamic_island(mut c_exp_glass, ctx, 390u32, cutout, .LiquidGlass, .Expanded, 1.0f32, make_activity("a", 1u32, "AI Liquid"))
+    assert(pixels_differ(c_exp_oled.pixels.view_of(), c_exp_glass.pixels.view_of()))
+}

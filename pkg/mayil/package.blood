@@ -1,0 +1,12 @@
+/// `mayil`: pure-Blood Material 3, Cupertino, Adaptive, Dynamic Island, Glassmorphic & Media UI library.
+Package {
+    name: "mayil"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "image", source: .Blood },
+        Dep { name: "color", source: .Blood },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "svg", source: .Blood },
+    ]
+}

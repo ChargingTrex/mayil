@@ -1,0 +1,82 @@
+/// Adaptive widget dispatch selecting Material 3 or Cupertino from `ctx.platform`.
+namespace mayil
+
+/// Draws a primary or secondary button matching `ctx.platform`.
+pub fn draw_adaptive_button(mut c: Canvas, ctx: MayilContext, rect: Rect, label: str, primary: bool) {
+    match ctx.platform {
+        .Material => {
+            let kind = if primary { M3ButtonKind.Filled } else { M3ButtonKind.Tonal }
+            draw_m3_button(mut c, ctx, rect, label, kind)
+        }
+        .Cupertino => {
+            let kind = if primary { CupertinoButtonKind.Filled } else { CupertinoButtonKind.Tinted }
+            draw_cupertino_button(mut c, ctx, rect, label, kind)
+        }
+    }
+}
+
+/// Draws a card matching `ctx.platform` and returns `ctx.deeper_glass()` for nested reuse.
+pub fn draw_adaptive_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    match ctx.platform {
+        .Material => draw_m3_card(mut c, ctx, rect, title, subtitle, .Elevated)
+        .Cupertino => draw_cupertino_card(mut c, ctx, rect, title, subtitle)
+    }
+}
+
+/// Draws a toggle switch matching `ctx.platform`.
+pub fn draw_adaptive_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    match ctx.platform {
+        .Material => draw_m3_switch(mut c, ctx, rect, on, label)
+        .Cupertino => draw_cupertino_switch(mut c, ctx, rect, on, label)
+    }
+}
+
+/// Draws a slider matching `ctx.platform`.
+pub fn draw_adaptive_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    match ctx.platform {
+        .Material => draw_m3_slider(mut c, ctx, rect, value, label)
+        .Cupertino => draw_cupertino_slider(mut c, ctx, rect, value, label)
+    }
+}
+
+/// Draws a text field matching `ctx.platform`.
+pub fn draw_adaptive_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    match ctx.platform {
+        .Material => draw_m3_text_field(mut c, ctx, rect, label, value, focused)
+        .Cupertino => draw_cupertino_text_field(mut c, ctx, rect, label, value, focused)
+    }
+}
+
+/// Draws a navigation bar matching `ctx.platform`.
+pub fn draw_adaptive_nav_bar(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    items: [str],
+    active: u64,
+) {
+    match ctx.platform {
+        .Material => draw_m3_nav_bar(mut c, ctx, rect, items, active)
+        .Cupertino => {
+            if items.len() > 0 {
+                draw_cupertino_tab_bar(mut c, ctx, rect, items, active)
+            } else {
+                draw_cupertino_nav_bar(mut c, ctx, rect, title)
+            }
+        }
+    }
+}

@@ -1,0 +1,60 @@
+namespace mayil_demo
+
+priv fn run_cli(line: str) -> str needs { std.sys.Fs } {
+    let outcome: Result<str, Failure> = try {
+        let cfg = parse_args(line.split(" "))?
+        execute(cfg)?
+    }
+    match outcome {
+        .Ok(text) => text
+        .Err(err) => "error: ${err.message}"
+    }
+}
+
+test "renders Material glass + Dynamic Island compact and Cupertino liquid + expanded" {
+    provide { std.sys.MemFs } {
+        let m = run_cli("render --platform material --surface glass --theme dark --island compact --island-style glass --ai thinking --t-ms 420 -o /m3.png")
+        assert m.starts_with("wrote /m3.png (390x844,")
+        assert std.sys.Fs.exists("/m3.png")?
+
+        let c = run_cli("render --platform cupertino --surface glass --theme light --island expanded --island-style liquid --ai tool --t-ms 850 -o /cup.png")
+        assert c.starts_with("wrote /cup.png (390x844,")
+        assert std.sys.Fs.exists("/cup.png")?
+
+        let sem = run_cli("semantics --platform cupertino --island expanded --ai done")
+        assert sem.contains("dynamic_island")
+        assert sem.contains("ai_status")
+    }
+}
+
+test "catalog, icons, and i18n JSON commands emit valid JSON" {
+    provide { std.sys.MemFs } {
+        let cat = run_cli("catalog --json --layer island")
+        let _ = std.json.Value.parse(cat)?
+        assert cat.contains("dynamic_island")
+
+        let icons = run_cli("icons --json")
+        let _ = std.json.Value.parse(icons)?
+        assert icons.contains("figma")
+
+        let i18n = run_cli("i18n --json")
+        let _ = std.json.Value.parse(i18n)?
+        assert i18n.contains("Tamil")
+    }
+}
+
+test "render-i18n and figma subcommands succeed in MemFs" {
+    provide { std.sys.MemFs } {
+        let ri = run_cli("render-i18n --surface glass --theme dark -o /i18n.png")
+        assert ri.starts_with("wrote /i18n.png (390x844,")
+        assert std.sys.Fs.exists("/i18n.png")?
+
+        let sample = "{\"id\":\"1:1\",\"name\":\"Root\",\"type\":\"FRAME\",\"absoluteBoundingBox\":{\"x\":0,\"y\":0,\"width\":390,\"height\":844},\"children\":[{\"id\":\"1:2\",\"name\":\"Send Button\",\"type\":\"FRAME\",\"absoluteBoundingBox\":{\"x\":20,\"y\":100,\"width\":140,\"height\":40}}]}"
+        std.sys.write_text("/fig.json", sample)?
+        let out = run_cli("figma /fig.json --platform cupertino --surface glass --fn demo_screen --out-code /gen.blood --render /fig.png")
+        assert out.contains("wrote /gen.blood")
+        assert out.contains("wrote /fig.png")
+        assert std.sys.Fs.exists("/gen.blood")?
+        assert std.sys.Fs.exists("/fig.png")?
+    }
+}

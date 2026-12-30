@@ -1,0 +1,280 @@
+/// Glassmorphic & Liquid Glass surface layer for Material 3, Cupertino, and Dynamic Island.
+/// Supports deterministic CPU backdrop blur, vibrancy saturation boost, frost grain,
+/// edge refraction, directional specular highlights, nested-glass reuse, and `ReduceTransparency`.
+namespace mayil
+
+/// Built-in glass material presets.
+@derive(Copy, Eq, Show)
+pub enum GlassPreset {
+    UltraThin,
+    Thin,
+    Regular,
+    Thick,
+    Liquid,
+    OpaqueFallback,
+}
+
+/// Physical parameters defining a glass surface.
+@derive(Copy, Eq, Show)
+pub struct GlassSpec {
+    pub blur_radius: u32
+    pub tint: Rgba
+    pub tint_opacity: f32
+    pub saturation_boost: f32
+    pub noise_grain: f32
+    pub specular_border: bool
+    pub refraction: f32
+}
+
+/// Builds a `GlassSpec` tuned for `preset`, `brightness`, and an optional accent/seed color.
+pub fn GlassSpec.from_preset(preset: GlassPreset, brightness: Brightness, accent: Rgba) -> GlassSpec {
+    let base_tint = match brightness {
+        .Light => Rgba.lerp(WHITE, accent, 0.08f32)
+        .Dark => Rgba.lerp(Rgba.rgb(22u8, 22u8, 28u8), accent, 0.14f32)
+    }
+    match preset {
+        .UltraThin => GlassSpec {
+            blur_radius: 4u32, tint: base_tint, tint_opacity: 0.22f32,
+            saturation_boost: 1.18f32, noise_grain: 0.02f32, specular_border: true, refraction: 0.0f32
+        }
+        .Thin => GlassSpec {
+            blur_radius: 7u32, tint: base_tint, tint_opacity: 0.34f32,
+            saturation_boost: 1.24f32, noise_grain: 0.025f32, specular_border: true, refraction: 0.0f32
+        }
+        .Regular => GlassSpec {
+            blur_radius: 10u32, tint: base_tint, tint_opacity: 0.48f32,
+            saturation_boost: 1.28f32, noise_grain: 0.03f32, specular_border: true, refraction: 0.0f32
+        }
+        .Thick => GlassSpec {
+            blur_radius: 14u32, tint: base_tint, tint_opacity: 0.68f32,
+            saturation_boost: 1.20f32, noise_grain: 0.025f32, specular_border: true, refraction: 0.0f32
+        }
+        .Liquid => GlassSpec {
+            blur_radius: 12u32, tint: base_tint, tint_opacity: 0.36f32,
+            saturation_boost: 1.42f32, noise_grain: 0.02f32, specular_border: true, refraction: 2.5f32
+        }
+        .OpaqueFallback => GlassSpec {
+            blur_radius: 0u32, tint: base_tint, tint_opacity: 1.0f32,
+            saturation_boost: 1.0f32, noise_grain: 0.0f32, specular_border: false, refraction: 0.0f32
+        }
+    }
+}
+
+priv fn clamp_i32_g(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn clamp_u8_f32(v: f32) -> u8 {
+    if v <= 0.0f32 { 0u8 } else if v >= 255.0f32 { 255u8 } else { (v + 0.5f32).to_u8() }
+}
+
+/// Deterministic tiny hash for subtle frosted grain (avoids 8-bit banding).
+@overflow(wrap)
+priv fn frost_noise(x: i32, y: i32) -> f32 {
+    let h = ((x.to_u32() * 374761393u32) ^ (y.to_u32() * 668265263u32)) * 2246822519u32
+    let m = (h ^ (h >> 13u32)) & 255u32
+    (m.to_f32() / 255.0f32) - 0.5f32
+}
+
+/// Separable O(w*h) box blur over a rectangular region of `c.pixels`, returning a tightly packed RGBA8 buffer.
+priv fn blur_region(c: Canvas, x0: i32, y0: i32, rw: u32, rh: u32, radius: u32) -> Vec<u8> {
+    let w = rw.to_u64()
+    let h = rh.to_u64()
+    let cw = c.width.to_u64()
+    let src: Vec<u8> = Vec.filled(w * h * 4, 0u8)
+    for ry in 0..h {
+        let sy = (y0 + ry.to_i32()).to_u64() * cw
+        for rx in 0..w {
+            let si = (sy + (x0 + rx.to_i32()).to_u64()) * 4
+            let di = (ry * w + rx) * 4
+            src[di] = c.pixels[si]
+            src[di + 1] = c.pixels[si + 1]
+            src[di + 2] = c.pixels[si + 2]
+            src[di + 3] = c.pixels[si + 3]
+        }
+    }
+    if radius == 0u32 { return src }
+
+    let r = radius.to_i64()
+    let win = (radius * 2u32 + 1u32).to_u64()
+    let tmp: Vec<u8> = Vec.filled(w * h * 4, 0u8)
+
+    // Horizontal pass
+    for ry in 0..h {
+        let row = ry * w
+        let sr: u64 = 0
+        let sg: u64 = 0
+        let sb: u64 = 0
+        for k in -r..(r + 1) {
+            let sx = if k < 0 { 0 } else if k >= w.to_i64() { w - 1 } else { k.to_u64() }
+            let at = (row + sx) * 4
+            sr += src[at].to_u64()
+            sg += src[at + 1].to_u64()
+            sb += src[at + 2].to_u64()
+        }
+        for rx in 0..w {
+            let di = (row + rx) * 4
+            tmp[di] = (sr / win).to_u8()
+            tmp[di + 1] = (sg / win).to_u8()
+            tmp[di + 2] = (sb / win).to_u8()
+            tmp[di + 3] = src[di + 3]
+
+            let out_k = rx.to_i64() - r
+            let in_k = rx.to_i64() + r + 1
+            let ox = if out_k < 0 { 0 } else if out_k >= w.to_i64() { w - 1 } else { out_k.to_u64() }
+            let ix = if in_k < 0 { 0 } else if in_k >= w.to_i64() { w - 1 } else { in_k.to_u64() }
+            let oat = (row + ox) * 4
+            let iat = (row + ix) * 4
+            sr = sr + src[iat].to_u64() - src[oat].to_u64()
+            sg = sg + src[iat + 1].to_u64() - src[oat + 1].to_u64()
+            sb = sb + src[iat + 2].to_u64() - src[oat + 2].to_u64()
+        }
+    }
+
+    // Vertical pass
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0u8)
+    for rx in 0..w {
+        let sr: u64 = 0
+        let sg: u64 = 0
+        let sb: u64 = 0
+        for k in -r..(r + 1) {
+            let sy = if k < 0 { 0 } else if k >= h.to_i64() { h - 1 } else { k.to_u64() }
+            let at = (sy * w + rx) * 4
+            sr += tmp[at].to_u64()
+            sg += tmp[at + 1].to_u64()
+            sb += tmp[at + 2].to_u64()
+        }
+        for ry in 0..h {
+            let di = (ry * w + rx) * 4
+            out[di] = (sr / win).to_u8()
+            out[di + 1] = (sg / win).to_u8()
+            out[di + 2] = (sb / win).to_u8()
+            out[di + 3] = tmp[di + 3]
+
+            let out_k = ry.to_i64() - r
+            let in_k = ry.to_i64() + r + 1
+            let oy = if out_k < 0 { 0 } else if out_k >= h.to_i64() { h - 1 } else { out_k.to_u64() }
+            let iy = if in_k < 0 { 0 } else if in_k >= h.to_i64() { h - 1 } else { in_k.to_u64() }
+            let oat = (oy * w + rx) * 4
+            let iat = (iy * w + rx) * 4
+            sr = sr + tmp[iat].to_u64() - tmp[oat].to_u64()
+            sg = sg + tmp[iat + 1].to_u64() - tmp[oat + 1].to_u64()
+            sb = sb + tmp[iat + 2].to_u64() - tmp[oat + 2].to_u64()
+        }
+    }
+    out
+}
+
+/// Renders a glassmorphic or Liquid Glass rounded-rect/squircle surface inside `rect`.
+/// - When `ctx.a11y.reduce_transparency` or `ctx.surface == .Solid`, draws `fallback_solid`.
+/// - When `ctx.glass_depth > 0`, skips re-blurring and overlays a lightweight tint + specular rim.
+pub fn draw_glass_surface(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    radius: f32,
+    squircle: bool,
+    spec: GlassSpec,
+    fallback_solid: Rgba,
+) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    if ctx.surface == .Solid || ctx.a11y.reduce_transparency || spec.blur_radius == 0u32 {
+        c.fill_rounded_rect(rect, radius, squircle, fallback_solid)
+        if ctx.a11y.high_contrast {
+            let border = match ctx.brightness { .Light => BLACK, .Dark => WHITE }
+            c.stroke_rounded_rect(rect, radius, squircle, 1.5f32, Rgba.with_alpha(border, 180u8))
+        }
+        return
+    }
+
+    let x0 = clamp_i32_g(rect.x, 0, c.width.to_i32())
+    let y0 = clamp_i32_g(rect.y, 0, c.height.to_i32())
+    let x1 = clamp_i32_g(rect.x + rect.w.to_i32(), 0, c.width.to_i32())
+    let y1 = clamp_i32_g(rect.y + rect.h.to_i32(), 0, c.height.to_i32())
+    if x1 <= x0 || y1 <= y0 { return }
+
+    // Nested glass reuses parent backdrop blur — lightweight tint + highlight only.
+    if ctx.glass_depth > 0u32 {
+        let nested_alpha = clamp_u8_f32((spec.tint_opacity * 0.55f32) * 255.0f32)
+        c.fill_rounded_rect(rect, radius, squircle, Rgba.with_alpha(spec.tint, nested_alpha))
+        if spec.specular_border {
+            let rim = match ctx.brightness {
+                .Light => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 140u8 }
+                .Dark => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 72u8 }
+            }
+            c.stroke_rounded_rect(rect, radius, squircle, 1.0f32, rim)
+        }
+        return
+    }
+
+    let rw = (x1 - x0).to_u32()
+    let rh = (y1 - y0).to_u32()
+    let blurred = blur_region(c, x0, y0, rw, rh, spec.blur_radius)
+
+    let cx = rect.x.to_f64() + rect.w.to_f64() * 0.5
+    let cy = rect.y.to_f64() + rect.h.to_f64() * 0.5
+    let hw = rect.w.to_f64() * 0.5
+    let hh = rect.h.to_f64() * 0.5
+    let rad = radius.to_f64()
+    let op = if spec.tint_opacity < 0.0f32 { 0.0f32 } else if spec.tint_opacity > 1.0f32 { 1.0f32 } else { spec.tint_opacity }
+    let sat = spec.saturation_boost
+    let grain_amp = spec.noise_grain * 255.0f32
+    let refr = spec.refraction.to_f64()
+    let w64 = rw.to_u64()
+    let h64 = rh.to_u64()
+
+    for y in y0..y1 {
+        let py = y.to_f64() + 0.5 - cy
+        let ry = (y - y0).to_i64()
+        for x in x0..x1 {
+            let px = x.to_f64() + 0.5 - cx
+            let d = sdf_rounded_rect(px, py, hw, hh, rad, squircle)
+            if d >= 0.5 { continue }
+            let cov = if d <= -0.5 { 1.0f32 } else { (0.5 - d).to_f32() }
+            let rx = (x - x0).to_i64()
+
+            // Optional Liquid Glass edge refraction lensing near perimeter.
+            let sx = rx
+            let sy = ry
+            if refr > 0.0 && d > -10.0 {
+                let edge_t = (10.0 + d) / 10.0
+                let k = if edge_t > 0.0 { edge_t * refr } else { 0.0 }
+                let ox = if px < 0.0 { k } else { -k }
+                let oy = if py < 0.0 { k } else { -k }
+                sx = (rx + ox.to_i64())
+                sy = (ry + oy.to_i64())
+                if sx < 0 { sx = 0 } else if sx >= w64.to_i64() { sx = w64.to_i64() - 1 }
+                if sy < 0 { sy = 0 } else if sy >= h64.to_i64() { sy = h64.to_i64() - 1 }
+            }
+
+            let bi = (sy.to_u64() * w64 + sx.to_u64()) * 4
+            let br = blurred[bi].to_f32()
+            let bg = blurred[bi + 1].to_f32()
+            let bb = blurred[bi + 2].to_f32()
+
+            // Vibrancy saturation boost around perceived luma.
+            let luma = br * 0.2126f32 + bg * 0.7152f32 + bb * 0.0722f32
+            let vr = luma + (br - luma) * sat
+            let vg = luma + (bg - luma) * sat
+            let vb = luma + (bb - luma) * sat
+
+            // Tint blend + subtle frosted noise grain.
+            let gval = if grain_amp > 0.0f32 { frost_noise(x, y) * grain_amp } else { 0.0f32 }
+            let inv = 1.0f32 - op
+            let fr = clamp_u8_f32(vr * inv + spec.tint.r.to_f32() * op + gval)
+            let fg = clamp_u8_f32(vg * inv + spec.tint.g.to_f32() * op + gval)
+            let fb = clamp_u8_f32(vb * inv + spec.tint.b.to_f32() * op + gval)
+
+            c.blend_pixel(x, y, Rgba { r: fr, g: fg, b: fb, a: clamp_u8_f32(255.0f32 * cov) })
+        }
+    }
+
+    // Directional top-left specular inner highlight rim.
+    if spec.specular_border {
+        let rim = match ctx.brightness {
+            .Light => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 190u8 }
+            .Dark => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 96u8 }
+        }
+        c.stroke_rounded_rect(rect, radius, squircle, 1.0f32, rim)
+    }
+}

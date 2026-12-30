@@ -1,0 +1,182 @@
+/// Shared types, colors, WCAG contrast helpers, context tokens, and semantic nodes for `mayil`.
+namespace mayil
+
+/// Maximum canvas pixel count (mirrors Blood `pkg/image` safety cap).
+pub const MAX_PIXELS: u64 = 16_000_000
+
+/// Errors returned by `mayil` core, media, and Dynamic Island APIs.
+@derive(Eq, Show)
+pub enum Error {
+    BadSize { width: u32, height: u32 },
+    BadMedia { kind: str, reason: str },
+    BadValue { name: str, reason: str },
+    EmptyQueue,
+}
+
+/// Plain-language description of a `mayil` error.
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .BadSize { width, height } => "invalid canvas size ${width}x${height} (must be 1..$MAX_PIXELS pixels)"
+        .BadMedia { kind, reason } => "invalid $kind media: $reason"
+        .BadValue { name, reason } => "invalid $name: $reason"
+        .EmptyQueue => "Dynamic Island activity queue is empty"
+    }
+}
+
+/// Straight-alpha sRGB color, 8 bits per channel.
+@derive(Copy, Eq, Show)
+pub struct Rgba {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+    pub a: u8 = 255u8
+}
+
+pub const BLACK: Rgba = Rgba { r: 0u8, g: 0u8, b: 0u8, a: 255u8 }
+pub const WHITE: Rgba = Rgba { r: 255u8, g: 255u8, b: 255u8, a: 255u8 }
+pub const CLEAR: Rgba = Rgba { r: 0u8, g: 0u8, b: 0u8, a: 0u8 }
+
+/// Opaque RGB helper.
+pub fn Rgba.rgb(r: u8, g: u8, b: u8) -> Rgba {
+    Rgba { r: r, g: g, b: b, a: 255u8 }
+}
+
+/// Returns `c` with its alpha replaced by `a`.
+pub fn Rgba.with_alpha(c: Rgba, a: u8) -> Rgba {
+    Rgba { r: c.r, g: c.g, b: c.b, a: a }
+}
+
+/// Parses `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or a CSS color name using `pkg/color`.
+pub fn Rgba.parse(text: str) -> Rgba fails { Error } {
+    if text == "transparent" { return CLEAR }
+    let packed = color.parse_hex(text)
+    if packed is .None { packed = color.lookup_named(text) }
+    if packed is .None { packed = color.parse_rgb(text) }
+    let .Some(bits) = packed else {
+        fail .BadValue { name: "color", reason: "cannot parse \"$text\"" }
+    }
+    Rgba {
+        r: ((bits >> 24) & 255).to_u8()
+        g: ((bits >> 16) & 255).to_u8()
+        b: ((bits >> 8) & 255).to_u8()
+        a: (bits & 255).to_u8()
+    }
+}
+
+priv fn clamp_u8_f64(v: f64) -> u8 {
+    if v <= 0.0 { 0u8 } else if v >= 255.0 { 255u8 } else { (v + 0.5).to_u8() }
+}
+
+/// Linearly interpolates between `a` and `b` by `t` clamped to `0.0..=1.0`.
+pub fn Rgba.lerp(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let k = if t <= 0.0f32 { 0.0 } else if t >= 1.0f32 { 1.0 } else { t.to_f64() }
+    let inv = 1.0 - k
+    Rgba {
+        r: clamp_u8_f64(a.r.to_f64() * inv + b.r.to_f64() * k)
+        g: clamp_u8_f64(a.g.to_f64() * inv + b.g.to_f64() * k)
+        b: clamp_u8_f64(a.b.to_f64() * inv + b.b.to_f64() * k)
+        a: clamp_u8_f64(a.a.to_f64() * inv + b.a.to_f64() * k)
+    }
+}
+
+priv fn srgb_channel_to_linear(v: u8) -> f64 {
+    let s = v.to_f64() / 255.0
+    if s <= 0.04045 { s / 12.92 } else { std.f64.pow((s + 0.055) / 1.055, 2.4) }
+}
+
+/// WCAG 2.x relative luminance in `0.0..=1.0`.
+pub fn Rgba.luminance(c: Rgba) -> f64 {
+    0.2126 * srgb_channel_to_linear(c.r)
+        + 0.7152 * srgb_channel_to_linear(c.g)
+        + 0.0722 * srgb_channel_to_linear(c.b)
+}
+
+/// WCAG 2.x contrast ratio in `1.0..=21.0`.
+pub fn wcag_contrast(fg: Rgba, bg: Rgba) -> f64 {
+    let l1 = Rgba.luminance(fg)
+    let l2 = Rgba.luminance(bg)
+    let hi = if l1 > l2 { l1 } else { l2 }
+    let lo = if l1 > l2 { l2 } else { l1 }
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Adjusts `fg` toward black or white if needed to reach at least `min_ratio` contrast on `bg`.
+pub fn ensure_contrast(fg: Rgba, bg: Rgba, min_ratio: f64) -> Rgba {
+    if wcag_contrast(fg, bg) >= min_ratio { return fg }
+    let white_ratio = wcag_contrast(WHITE, bg)
+    let black_ratio = wcag_contrast(BLACK, bg)
+    let target = if white_ratio >= black_ratio { WHITE } else { BLACK }
+    let step: u32 = 1u32
+    while step <= 10u32 {
+        let candidate = Rgba.lerp(fg, target, step.to_f32() / 10.0f32)
+        if wcag_contrast(candidate, bg) >= min_ratio {
+            return Rgba.with_alpha(candidate, fg.a)
+        }
+        step += 1u32
+    }
+    Rgba.with_alpha(target, fg.a)
+}
+
+/// Rectangle in logical/pixel coordinates.
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: i32
+    pub y: i32
+    pub w: u32
+    pub h: u32
+}
+
+/// Design language selected via `MayilContext`.
+@derive(Copy, Eq, Show)
+pub enum Platform { Material, Cupertino }
+
+/// Light or dark color scheme.
+@derive(Copy, Eq, Show)
+pub enum Brightness { Light, Dark }
+
+/// Solid tonal surfaces vs translucent glassmorphic / Liquid Glass surfaces.
+@derive(Copy, Eq, Show)
+pub enum SurfaceStyle { Solid, Glass }
+
+/// Accessibility flags passed via `MayilContext` (mirroring `provide` themes/effects).
+@derive(Copy, Eq, Show)
+pub struct Accessibility {
+    pub reduce_transparency: bool = false
+    pub reduce_motion: bool = false
+    pub high_contrast: bool = false
+}
+
+/// Ambient rendering context threaded through every `mayil` widget.
+@derive(Copy, Eq, Show)
+pub struct MayilContext {
+    pub platform: Platform = .Material
+    pub brightness: Brightness = .Dark
+    pub surface: SurfaceStyle = .Glass
+    pub seed: Rgba = Rgba { r: 103u8, g: 80u8, b: 164u8, a: 255u8 }
+    pub a11y: Accessibility = Accessibility {}
+    pub clock_ms: u64 = 0
+    pub glass_depth: u32 = 0u32
+}
+
+/// Returns a child context with `glass_depth` incremented so nested glass reuses parent blur.
+pub fn MayilContext.deeper_glass(ctx: MayilContext) -> MayilContext {
+    MayilContext {
+        platform: ctx.platform
+        brightness: ctx.brightness
+        surface: ctx.surface
+        seed: ctx.seed
+        a11y: ctx.a11y
+        clock_ms: ctx.clock_ms
+        glass_depth: ctx.glass_depth + 1u32
+    }
+}
+
+/// Accessibility / semantic node emitted during headless renders (Rune-style tree dump).
+@derive(Eq, Show)
+pub struct SemanticNode {
+    pub role: str
+    pub label: str
+    pub state: str
+    pub bounds: Rect
+    pub depth: u32
+}

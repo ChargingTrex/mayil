@@ -1,0 +1,499 @@
+/// Cupertino (iOS/macOS) palette and Liquid Glass widget renderers for `mayil`.
+/// Uses continuous superellipse squircles, Liquid Glass / Regular glass presets,
+/// WCAG contrast enforcement, and semantic tree recording.
+namespace mayil
+
+/// Apple-style system color roles for light and dark appearances.
+@derive(Copy, Eq, Show)
+pub struct CupertinoPalette {
+    pub accent: Rgba
+    pub on_accent: Rgba
+    pub bg: Rgba
+    pub surface: Rgba
+    pub secondary_surface: Rgba
+    pub label: Rgba
+    pub secondary_label: Rgba
+    pub separator: Rgba
+    pub green: Rgba
+    pub red: Rgba
+}
+
+/// Emphasis variants for Cupertino buttons.
+@derive(Copy, Eq, Show)
+pub enum CupertinoButtonKind { Plain, Tinted, Filled }
+
+/// Returns the Cupertino system palette for `brightness` and `high_contrast`.
+pub fn CupertinoPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> CupertinoPalette {
+    let min_ratio = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let accent = if high_contrast {
+                Rgba.rgb(0u8, 64u8, 221u8)
+            } else {
+                Rgba.rgb(0u8, 122u8, 255u8)
+            }
+            let on_accent = ensure_contrast(WHITE, accent, min_ratio)
+            let bg = if high_contrast { WHITE } else { Rgba.rgb(242u8, 242u8, 247u8) }
+            let surface = WHITE
+            let secondary_surface = if high_contrast {
+                Rgba.rgb(214u8, 214u8, 222u8)
+            } else {
+                Rgba.rgb(229u8, 229u8, 234u8)
+            }
+            let label = ensure_contrast(BLACK, surface, min_ratio)
+            let secondary_label = ensure_contrast(Rgba.rgb(84u8, 84u8, 88u8), secondary_surface, min_ratio)
+            let separator = if high_contrast {
+                Rgba.rgb(60u8, 60u8, 67u8)
+            } else {
+                Rgba.rgb(198u8, 198u8, 200u8)
+            }
+            let green = if high_contrast {
+                Rgba.rgb(26u8, 138u8, 56u8)
+            } else {
+                Rgba.rgb(52u8, 199u8, 89u8)
+            }
+            let red = if high_contrast {
+                Rgba.rgb(200u8, 16u8, 20u8)
+            } else {
+                Rgba.rgb(255u8, 59u8, 48u8)
+            }
+            CupertinoPalette {
+                accent: accent
+                on_accent: on_accent
+                bg: bg
+                surface: surface
+                secondary_surface: secondary_surface
+                label: label
+                secondary_label: secondary_label
+                separator: separator
+                green: green
+                red: red
+            }
+        }
+        .Dark => {
+            let accent = if high_contrast {
+                Rgba.rgb(64u8, 156u8, 255u8)
+            } else {
+                Rgba.rgb(10u8, 132u8, 255u8)
+            }
+            let on_accent = ensure_contrast(WHITE, accent, min_ratio)
+            let bg = BLACK
+            let surface = if high_contrast {
+                Rgba.rgb(18u8, 18u8, 20u8)
+            } else {
+                Rgba.rgb(28u8, 28u8, 30u8)
+            }
+            let secondary_surface = if high_contrast {
+                Rgba.rgb(58u8, 58u8, 62u8)
+            } else {
+                Rgba.rgb(44u8, 44u8, 46u8)
+            }
+            let label = ensure_contrast(WHITE, secondary_surface, min_ratio)
+            let secondary_label = ensure_contrast(Rgba.rgb(174u8, 174u8, 178u8), surface, min_ratio)
+            let separator = if high_contrast {
+                Rgba.rgb(160u8, 160u8, 170u8)
+            } else {
+                Rgba.rgb(56u8, 56u8, 58u8)
+            }
+            let green = if high_contrast {
+                Rgba.rgb(52u8, 224u8, 96u8)
+            } else {
+                Rgba.rgb(48u8, 209u8, 88u8)
+            }
+            let red = if high_contrast {
+                Rgba.rgb(255u8, 105u8, 97u8)
+            } else {
+                Rgba.rgb(255u8, 69u8, 58u8)
+            }
+            CupertinoPalette {
+                accent: accent
+                on_accent: on_accent
+                bg: bg
+                surface: surface
+                secondary_surface: secondary_surface
+                label: label
+                secondary_label: secondary_label
+                separator: separator
+                green: green
+                red: red
+            }
+        }
+    }
+}
+
+priv fn cup_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn cup_min_u32(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+priv fn cup_min_ratio(ctx: MayilContext) -> f64 {
+    if ctx.a11y.high_contrast { 7.0 } else { 4.5 }
+}
+
+priv fn cup_center_x(rect: Rect, text: str, scale: u32) -> i32 {
+    let tw = measure_text(text, scale)
+    if tw >= rect.w {
+        rect.x
+    } else {
+        rect.x + ((rect.w - tw) / 2u32).to_i32()
+    }
+}
+
+priv fn cup_center_y(rect: Rect, scale: u32) -> i32 {
+    let th = 7u32 * scale
+    if th >= rect.h {
+        rect.y
+    } else {
+        rect.y + ((rect.h - th) / 2u32).to_i32()
+    }
+}
+
+priv fn cup_draw_squircle(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    radius: f32,
+    preset: GlassPreset,
+    accent: Rgba,
+    solid_fill: Rgba,
+) {
+    if ctx.surface == .Glass {
+        let spec = GlassSpec.from_preset(preset, ctx.brightness, accent)
+        draw_glass_surface(mut c, ctx, rect, radius, true, spec, solid_fill)
+    } else {
+        c.fill_rounded_rect(rect, radius, true, solid_fill)
+    }
+}
+
+priv fn cup_draw_accent_squircle(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    radius: f32,
+    accent: Rgba,
+    opacity: f32,
+) {
+    if ctx.surface == .Glass {
+        if ctx.a11y.reduce_transparency {
+            c.fill_rounded_rect(rect, radius, true, accent)
+        } else if ctx.glass_depth > 0u32 {
+            // Preserve vivid active accent inside nested Liquid Glass cards without washout.
+            let alpha = (cup_clamp_f32(opacity, 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+            c.fill_rounded_rect(rect, radius, true, Rgba.with_alpha(accent, alpha))
+            let rim = match ctx.brightness {
+                .Light => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 150u8 }
+                .Dark => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 96u8 }
+            }
+            c.stroke_rounded_rect(rect, radius, true, 1.0f32, rim)
+        } else {
+            let base = GlassSpec.from_preset(.Regular, ctx.brightness, accent)
+            let spec = GlassSpec {
+                blur_radius: base.blur_radius
+                tint: accent
+                tint_opacity: cup_clamp_f32(opacity, 0.0f32, 1.0f32)
+                saturation_boost: 1.38f32
+                noise_grain: base.noise_grain
+                specular_border: true
+                refraction: 1.5f32
+            }
+            draw_glass_surface(mut c, ctx, rect, radius, true, spec, accent)
+        }
+    } else {
+        c.fill_rounded_rect(rect, radius, true, accent)
+    }
+}
+
+/// Draws a Cupertino squircle button with Liquid Glass support.
+pub fn draw_cupertino_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: CupertinoButtonKind,
+) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let radius = if rect.h >= 32u32 { 12.0f32 } else { rect.h.to_f32() * 0.45f32 }
+    let state_name = match kind {
+        .Plain => "plain"
+        .Tinted => "tinted"
+        .Filled => "filled"
+    }
+    let desired_fg = match kind {
+        .Plain => {
+            if ctx.surface == .Glass {
+                let spec = GlassSpec.from_preset(.Liquid, ctx.brightness, pal.accent)
+                draw_glass_surface(mut c, ctx, rect, radius, true, spec, CLEAR)
+            }
+            pal.accent
+        }
+        .Tinted => {
+            let tint_solid = Rgba.lerp(pal.surface, pal.accent, 0.18f32)
+            cup_draw_squircle(mut c, ctx, rect, radius, .Liquid, pal.accent, tint_solid)
+            pal.accent
+        }
+        .Filled => {
+            cup_draw_accent_squircle(mut c, ctx, rect, radius, pal.accent, 0.72f32)
+            pal.on_accent
+        }
+    }
+    if ctx.a11y.high_contrast && kind != .Plain {
+        c.stroke_rounded_rect(rect, radius, true, 1.5f32, pal.separator)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let fg = ensure_contrast(desired_fg, bg_avg, cup_min_ratio(ctx))
+    let scale = if rect.h >= 38u32 { 2u32 } else { 1u32 }
+    c.draw_text(cup_center_x(rect, label, scale), cup_center_y(rect, scale), label, scale, fg)
+    c.record_semantic("cupertino.button", label, state_name, rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino Liquid Glass card with continuous squircle corners and returns `ctx.deeper_glass()`.
+pub fn draw_cupertino_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 20.0f32
+    let shadow = Rect { x: rect.x, y: rect.y + 3, w: rect.w, h: rect.h }
+    c.fill_rounded_rect(shadow, radius, true, Rgba.with_alpha(BLACK, 42u8))
+    cup_draw_squircle(mut c, ctx, rect, radius, .Liquid, pal.accent, pal.surface)
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, radius, true, 1.5f32, pal.separator)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cup_min_ratio(ctx)
+    let title_fg = ensure_contrast(pal.label, bg_avg, min_r)
+    let sub_fg = ensure_contrast(pal.secondary_label, bg_avg, min_r)
+    c.draw_text(rect.x + 16, rect.y + 14, title, 2u32, title_fg)
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 16, rect.y + 34, subtitle, 1u32, sub_fg)
+    }
+    c.record_semantic("cupertino.card", title, "squircle", rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws a Cupertino capsule switch with white circular thumb.
+pub fn draw_cupertino_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let track_h = cup_min_u32(rect.h, 31u32)
+    let track_w = cup_min_u32(rect.w, 51u32)
+    let track_y = rect.y + ((rect.h - track_h) / 2u32).to_i32()
+    let track = Rect { x: rect.x, y: track_y, w: track_w, h: track_h }
+    let radius = track_h.to_f32() * 0.5f32
+    if on {
+        cup_draw_accent_squircle(mut c, ctx, track, radius, pal.green, 0.84f32)
+    } else {
+        cup_draw_squircle(mut c, ctx, track, radius, .Regular, pal.secondary_surface, pal.secondary_surface)
+    }
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(track, radius, true, 1.2f32, pal.separator)
+    }
+    let thumb_r = track_h.to_f32() * 0.5f32 - 2.5f32
+    let cy = track_y.to_f32() + track_h.to_f32() * 0.5f32
+    let cx = if on {
+        rect.x.to_f32() + track_w.to_f32() - track_h.to_f32() * 0.5f32
+    } else {
+        rect.x.to_f32() + track_h.to_f32() * 0.5f32
+    }
+    c.fill_circle(cx + 0.5f32, cy + 1.0f32, thumb_r, Rgba.with_alpha(BLACK, 55u8))
+    c.fill_circle(cx, cy, thumb_r, WHITE)
+    if label.len() > 0 && rect.w > track_w + 10u32 {
+        let lx = rect.x + track_w.to_i32() + 10
+        let label_rect = Rect { x: lx, y: rect.y, w: rect.w - track_w - 10u32, h: rect.h }
+        let lbg = c.sample_region_avg(label_rect)
+        let lfg = ensure_contrast(pal.label, lbg, cup_min_ratio(ctx))
+        c.draw_text(lx, cup_center_y(rect, 1u32), label, 1u32, lfg)
+    }
+    let st = if on { "on" } else { "off" }
+    c.record_semantic("cupertino.switch", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino slider with hairline track and floating round knob.
+pub fn draw_cupertino_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = cup_clamp_f32(value, 0.0f32, 1.0f32)
+    let track_h = 4u32
+    let track_y = rect.y + ((rect.h - cup_min_u32(rect.h, track_h)) / 2u32).to_i32()
+    let usable_w = if rect.w > 22u32 { rect.w - 22u32 } else { 1u32 }
+    let start_x = rect.x + 11
+    let full_track = Rect { x: start_x, y: track_y, w: usable_w, h: track_h }
+    cup_draw_squircle(mut c, ctx, full_track, 2.0f32, .Regular, pal.secondary_surface, pal.secondary_surface)
+    let active_w = (usable_w.to_f32() * v + 0.5f32).to_u32()
+    if active_w > 0u32 {
+        let active_track = Rect { x: start_x, y: track_y, w: active_w, h: track_h }
+        cup_draw_squircle(mut c, ctx, active_track, 2.0f32, .Regular, pal.accent, pal.accent)
+    }
+    let knob_r = 11.0f32
+    let knob_cx = start_x.to_f32() + usable_w.to_f32() * v
+    let knob_cy = track_y.to_f32() + track_h.to_f32() * 0.5f32
+    c.fill_circle(knob_cx, knob_cy + 1.5f32, knob_r, Rgba.with_alpha(BLACK, 60u8))
+    c.fill_circle(knob_cx, knob_cy, knob_r, WHITE)
+    if ctx.a11y.high_contrast {
+        c.stroke_ring(knob_cx, knob_cy, knob_r - 1.0f32, 1.5f32, 1.0f32, pal.separator, pal.separator)
+    }
+    if label.len() > 0 && rect.h >= 26u32 {
+        let bg_avg = c.sample_region_avg(rect)
+        let fg = ensure_contrast(pal.label, bg_avg, cup_min_ratio(ctx))
+        c.draw_text(rect.x, rect.y, label, 1u32, fg)
+    }
+    let pct = (v * 100.0f32 + 0.5f32).to_u32()
+    c.record_semantic("cupertino.slider", label, "${pct}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino segmented control with a raised squircle thumb behind `selected`.
+pub fn draw_cupertino_segmented(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    labels: [str],
+    selected: u64,
+) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 10.0f32
+    cup_draw_squircle(mut c, ctx, rect, radius, .Liquid, pal.secondary_surface, pal.secondary_surface)
+    let count = labels.len()
+    let min_r = cup_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let seg = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_sel = i == selected
+            if is_sel && seg_w > 6u32 && rect.h > 6u32 {
+                let thumb = Rect { x: sx + 3, y: rect.y + 3, w: seg_w - 6u32, h: rect.h - 6u32 }
+                let thumb_ctx = ctx.deeper_glass()
+                cup_draw_squircle(mut c, thumb_ctx, thumb, 8.0f32, .Regular, pal.surface, pal.surface)
+                if ctx.a11y.high_contrast {
+                    c.stroke_rounded_rect(thumb, 8.0f32, true, 1.0f32, pal.separator)
+                }
+            }
+            let bg_avg = c.sample_region_avg(seg)
+            let desired = if is_sel { pal.label } else { pal.secondary_label }
+            let fg = ensure_contrast(desired, bg_avg, min_r)
+            c.draw_text(cup_center_x(seg, labels[i], 1u32), cup_center_y(seg, 1u32), labels[i], 1u32, fg)
+        }
+    }
+    let sel_label = if count > 0 && selected < count { labels[selected] } else { "" }
+    c.record_semantic("cupertino.segmented", sel_label, "selected=$selected", rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino translucent Liquid Glass navigation bar with centered title.
+pub fn draw_cupertino_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, title: str) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    cup_draw_squircle(mut c, ctx, rect, 0.0f32, .Liquid, pal.surface, pal.surface)
+    let sep = Rect { x: rect.x, y: rect.y + rect.h.to_i32() - 1, w: rect.w, h: 1u32 }
+    c.fill_rect(sep, pal.separator)
+    let bg_avg = c.sample_region_avg(rect)
+    let fg = ensure_contrast(pal.label, bg_avg, cup_min_ratio(ctx))
+    let scale = if rect.h >= 40u32 { 2u32 } else { 1u32 }
+    c.draw_text(cup_center_x(rect, title, scale), cup_center_y(rect, scale), title, scale, fg)
+    c.record_semantic("cupertino.nav_bar", title, "", rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino floating Liquid Glass tab bar with active accent selection.
+pub fn draw_cupertino_tab_bar(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    items: [str],
+    active: u64,
+) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let radius = if rect.h >= 36u32 { 18.0f32 } else { rect.h.to_f32() * 0.45f32 }
+    cup_draw_squircle(mut c, ctx, rect, radius, .Liquid, pal.surface, pal.surface)
+    let count = items.len()
+    let min_r = cup_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let seg = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active && seg_w > 8u32 && rect.h > 8u32 {
+                let pill = Rect { x: sx + 4, y: rect.y + 4, w: seg_w - 8u32, h: rect.h - 8u32 }
+                let pill_col = Rgba.with_alpha(pal.accent, 42u8)
+                c.fill_rounded_rect(pill, radius - 4.0f32, true, pill_col)
+            }
+            let bg_avg = c.sample_region_avg(seg)
+            let desired = if is_active { pal.accent } else { pal.secondary_label }
+            let fg = ensure_contrast(desired, bg_avg, min_r)
+            c.draw_text(cup_center_x(seg, items[i], 1u32), cup_center_y(seg, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("cupertino.tab_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino rounded squircle text field with focus ring.
+pub fn draw_cupertino_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    placeholder: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 10.0f32
+    cup_draw_squircle(mut c, ctx, rect, radius, .Regular, pal.surface, pal.surface)
+    let border_col = if focused { pal.accent } else { pal.separator }
+    let border_w = if focused { 2.0f32 } else { 1.0f32 }
+    c.stroke_rounded_rect(rect, radius, true, border_w, border_col)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cup_min_ratio(ctx)
+    let text = if value.len() > 0 { value } else { placeholder }
+    let desired_fg = if value.len() > 0 { pal.label } else { pal.secondary_label }
+    let fg = ensure_contrast(desired_fg, bg_avg, min_r)
+    c.draw_text(rect.x + 12, cup_center_y(rect, 1u32), text, 1u32, fg)
+    if focused {
+        let cursor_x = rect.x + 12 + measure_text(value, 1u32).to_i32() + 2
+        let cursor_y = cup_center_y(rect, 1u32) - 2
+        c.fill_rect(Rect { x: cursor_x, y: cursor_y, w: 2u32, h: 12u32 }, pal.accent)
+    }
+    let st = if focused { "focused:$value" } else { value }
+    c.record_semantic("cupertino.text_field", placeholder, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Cupertino Liquid Glass alert dialog with separator-divided primary and cancel actions.
+pub fn draw_cupertino_alert(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    message: str,
+    primary: str,
+    cancel: str,
+) {
+    let pal = CupertinoPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let radius = 22.0f32
+    let shadow = Rect { x: rect.x, y: rect.y + 6, w: rect.w, h: rect.h }
+    c.fill_rounded_rect(shadow, radius, true, Rgba.with_alpha(BLACK, 72u8))
+    cup_draw_squircle(mut c, ctx, rect, radius, .Liquid, pal.surface, pal.surface)
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, radius, true, 1.5f32, pal.separator)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cup_min_ratio(ctx)
+    let title_fg = ensure_contrast(pal.label, bg_avg, min_r)
+    let msg_fg = ensure_contrast(pal.secondary_label, bg_avg, min_r)
+    c.draw_text(cup_center_x(rect, title, 2u32), rect.y + 18, title, 2u32, title_fg)
+    c.draw_text(cup_center_x(rect, message, 1u32), rect.y + 42, message, 1u32, msg_fg)
+
+    let action_h = 38u32
+    let sep_y = rect.y + rect.h.to_i32() - action_h.to_i32()
+    c.fill_rect(Rect { x: rect.x, y: sep_y, w: rect.w, h: 1u32 }, pal.separator)
+    let half_w = rect.w / 2u32
+    c.fill_rect(Rect { x: rect.x + half_w.to_i32(), y: sep_y, w: 1u32, h: action_h }, pal.separator)
+    c.record_semantic("cupertino.alert", title, message, rect, ctx.glass_depth)
+
+    let child_ctx = ctx.deeper_glass()
+    let cancel_rect = Rect { x: rect.x, y: sep_y + 1, w: half_w, h: action_h - 1u32 }
+    let primary_rect = Rect { x: rect.x + half_w.to_i32() + 1, y: sep_y + 1, w: rect.w - half_w - 1u32, h: action_h - 1u32 }
+    draw_cupertino_button(mut c, child_ctx, cancel_rect, cancel, .Plain)
+    draw_cupertino_button(mut c, child_ctx, primary_rect, primary, .Tinted)
+}
