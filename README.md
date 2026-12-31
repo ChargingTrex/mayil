@@ -1,5 +1,7 @@
 # mayil
 
+[![BloodPkg](https://bloodpkg.org/badge/chargingtrex/mayil.svg)](https://bloodpkg.org/pkg/chargingtrex/mayil/)
+
 *Mayil* (மயில் — Tamil for **peacock**) is a pure-Blood, zero-FFI UI library (`caps: []` core) combining **Material 3**, **Cupertino**, **Adaptive** switching, customizable **Dynamic Island** building blocks, **Glassmorphic / Liquid Glass** surfaces, embedded **SVG / GIF / micro-video & AI chat indicators**, **24 built-in SVG icons**, **multilingual support** (Tamil, Japanese, Russian, Chinese, Latin, Arabic/RTL), an **AI-agent JSON catalog**, and **Figma-to-Blood codegen & rendering**.
 
 * **Interactive GitHub Pages Gallery:** <https://chargingtrex.github.io/mayil/>
