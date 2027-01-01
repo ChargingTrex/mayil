@@ -1,8 +1,8 @@
 /// `mayil`: pure-Blood Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist,
-/// Adaptive, Dynamic Island, Glassmorphic, SVG Studio & GIF89a UI library.
+/// Impeccable, Hallmark, Adaptive, Dynamic Island, Glassmorphic, SVG Studio, GIF89a & 248-icon UI library.
 Package {
     name: "mayil"
-    version: "0.2.0"
+    version: "0.3.0"
     caps: []
     deps: [
         Dep { name: "image", source: .Blood },

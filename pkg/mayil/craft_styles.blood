@@ -1,0 +1,575 @@
+/// Editorial craft design systems for `mayil`:
+/// - **Impeccable** (inspired by Paul Bakaus's `impeccable.style` — anti-"AI slop"
+///   warm parchment, Amber & Burnt Orange poster blocks, zero purple gradients or blur).
+/// - **Hallmark** (inspired by Together AI's Hallmark v2.0.0 Floor & Coral/Almanac/Atelier
+///   themes — archival paper stock, two rule weights, one chromatic signal, zero nested cards).
+namespace mayil
+
+priv fn cs_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn cs_min_u32(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+priv fn cs_min_ratio(ctx: MayilContext) -> f64 {
+    if ctx.a11y.high_contrast { 7.0 } else { 4.5 }
+}
+
+priv fn cs_percent(v: f32) -> u32 {
+    let p = cs_clamp_f32(v, 0.0f32, 1.0f32)
+    (p * 100.0f32 + 0.5f32).to_u32()
+}
+
+priv fn cs_center_x(rect: Rect, text: str, scale: u32) -> i32 {
+    let tw = measure_text(text, scale)
+    if tw >= rect.w {
+        rect.x
+    } else {
+        rect.x + ((rect.w - tw) / 2u32).to_i32()
+    }
+}
+
+priv fn cs_center_y(rect: Rect, scale: u32) -> i32 {
+    let th = 7u32 * scale
+    if th >= rect.h {
+        rect.y
+    } else {
+        rect.y + ((rect.h - th) / 2u32).to_i32()
+    }
+}
+
+// ===========================================================================
+// 1. IMPECCABLE (Warm parchment, Amber & Burnt Orange editorial poster)
+//    Explicitly rejects purple/blue gradients, blur glass, and offset shadows.
+// ===========================================================================
+
+/// Color tokens for the Impeccable editorial poster design language.
+@derive(Copy, Eq, Show)
+pub struct ImpeccablePalette {
+    pub ground: Rgba
+    pub surface: Rgba
+    pub surface_alt: Rgba
+    pub ink: Rgba
+    pub ink_muted: Rgba
+    pub rule: Rgba
+    pub amber: Rgba
+    pub on_amber: Rgba
+    pub burnt_orange: Rgba
+    pub on_burnt: Rgba
+    pub emerald: Rgba
+}
+
+/// Emphasis variants for Impeccable buttons.
+@derive(Copy, Eq, Show)
+pub enum ImpeccableButtonKind { Primary, Editorial, Outline, Quiet }
+
+/// Returns the WCAG-verified Impeccable palette for `brightness` and `high_contrast`.
+pub fn ImpeccablePalette.for_brightness(brightness: Brightness, high_contrast: bool) -> ImpeccablePalette {
+    let min_r = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let ground = Rgba.rgb(250u8, 247u8, 242u8)
+            let surface = WHITE
+            let surface_alt = Rgba.rgb(241u8, 236u8, 228u8)
+            let amber = if high_contrast { Rgba.rgb(112u8, 66u8, 0u8) } else { Rgba.rgb(184u8, 116u8, 0u8) }
+            let burnt = if high_contrast { Rgba.rgb(138u8, 50u8, 12u8) } else { Rgba.rgb(197u8, 82u8, 33u8) }
+            let on_amber_pref = if high_contrast { WHITE } else { Rgba.rgb(17u8, 24u8, 39u8) }
+            ImpeccablePalette {
+                ground: ground
+                surface: surface
+                surface_alt: surface_alt
+                ink: ensure_contrast(Rgba.rgb(17u8, 24u8, 39u8), surface, min_r)
+                ink_muted: ensure_contrast(Rgba.rgb(75u8, 85u8, 99u8), surface_alt, min_r)
+                rule: if high_contrast { Rgba.rgb(31u8, 41u8, 55u8) } else { Rgba.rgb(214u8, 206u8, 195u8) }
+                amber: amber
+                on_amber: ensure_contrast(on_amber_pref, amber, min_r)
+                burnt_orange: burnt
+                on_burnt: ensure_contrast(WHITE, burnt, min_r)
+                emerald: Rgba.rgb(21u8, 128u8, 61u8)
+            }
+        }
+        .Dark => {
+            let ground = Rgba.rgb(18u8, 17u8, 16u8)
+            let surface = Rgba.rgb(28u8, 26u8, 24u8)
+            let surface_alt = Rgba.rgb(40u8, 36u8, 32u8)
+            let amber = Rgba.rgb(240u8, 180u8, 41u8)
+            let burnt = if high_contrast { Rgba.rgb(244u8, 132u8, 82u8) } else { Rgba.rgb(224u8, 109u8, 59u8) }
+            ImpeccablePalette {
+                ground: ground
+                surface: surface
+                surface_alt: surface_alt
+                ink: ensure_contrast(Rgba.rgb(245u8, 241u8, 234u8), surface, min_r)
+                ink_muted: ensure_contrast(Rgba.rgb(188u8, 179u8, 167u8), surface_alt, min_r)
+                rule: if high_contrast { Rgba.rgb(220u8, 212u8, 200u8) } else { Rgba.rgb(66u8, 60u8, 54u8) }
+                amber: amber
+                on_amber: ensure_contrast(Rgba.rgb(18u8, 17u8, 16u8), amber, min_r)
+                burnt_orange: burnt
+                on_burnt: ensure_contrast(Rgba.rgb(18u8, 17u8, 16u8), burnt, min_r)
+                emerald: Rgba.rgb(52u8, 211u8, 153u8)
+            }
+        }
+    }
+}
+
+/// Draws an Impeccable architectural button (no blur, no gradients, crisp 4px radius).
+pub fn draw_impeccable_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: ImpeccableButtonKind,
+) {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 4.0f32
+    match kind {
+        .Primary => {
+            c.fill_rounded_rect(rect, r, false, pal.amber)
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.5f32, pal.on_amber)
+            }
+        }
+        .Editorial => {
+            c.fill_rounded_rect(rect, r, false, pal.burnt_orange)
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.5f32, pal.on_burnt)
+            }
+        }
+        .Outline => {
+            c.fill_rounded_rect(rect, r, false, pal.surface)
+            c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.rule)
+        }
+        .Quiet => {
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.rule)
+            }
+        }
+    }
+    let fg_pref = match kind {
+        .Primary => pal.on_amber
+        .Editorial => pal.on_burnt
+        .Outline => pal.ink
+        .Quiet => pal.burnt_orange
+    }
+    let fg = ensure_contrast(fg_pref, c.sample_region_avg(rect), cs_min_ratio(ctx))
+    c.draw_text(cs_center_x(rect, label, 1u32), cs_center_y(rect, 1u32), label, 1u32, fg)
+    let st = match kind {
+        .Primary => "primary"
+        .Editorial => "editorial"
+        .Outline => "outline"
+        .Quiet => "quiet"
+    }
+    c.record_semantic("impeccable.button", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws an Impeccable architectural surface card (always crisp opaque, strong top rule).
+pub fn draw_impeccable_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 4.0f32
+    c.fill_rounded_rect(rect, r, false, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.rule)
+    // Strong top horizontal rule replaces cliché side-tab borders and drop shadows.
+    if rect.w > 4u32 {
+        c.fill_rect(Rect { x: rect.x + 1, y: rect.y + 1, w: rect.w - 2u32, h: 3u32 }, pal.amber)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    c.draw_text(rect.x + 16, rect.y + 16, title, 2u32, ensure_contrast(pal.ink, bg_avg, min_r))
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 16, rect.y + 38, subtitle, 1u32, ensure_contrast(pal.ink_muted, bg_avg, min_r))
+    }
+    c.record_semantic("impeccable.card", title, subtitle, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws Impeccable's signature bold Burnt Orange editorial poster band.
+pub fn draw_impeccable_editorial_band(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    statement: str,
+    cta_label: str,
+) {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rounded_rect(rect, 4.0f32, false, pal.burnt_orange)
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, 4.0f32, false, 1.5f32, pal.on_burnt)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    let fg = ensure_contrast(pal.on_burnt, bg_avg, min_r)
+    c.draw_text(rect.x + 18, rect.y + 16, title, 2u32, fg)
+    if statement.len() > 0 {
+        c.draw_text(rect.x + 18, rect.y + 42, statement, 1u32, fg)
+    }
+    if cta_label.len() > 0 && rect.h >= 88u32 {
+        let bw = cs_min_u32(measure_text(cta_label, 1u32) + 28u32, rect.w - 36u32)
+        let btn_rect = Rect { x: rect.x + 18, y: rect.y + rect.h.to_i32() - 42, w: bw, h: 30u32 }
+        c.fill_rounded_rect(btn_rect, 3.0f32, false, pal.surface)
+        let bfg = ensure_contrast(pal.ink, c.sample_region_avg(btn_rect), min_r)
+        c.draw_text(cs_center_x(btn_rect, cta_label, 1u32), cs_center_y(btn_rect, 1u32), cta_label, 1u32, bfg)
+    }
+    c.record_semantic("impeccable.editorial_band", title, statement, rect, ctx.glass_depth)
+}
+
+/// Draws an Impeccable architectural toggle switch.
+pub fn draw_impeccable_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let tw = 44u32
+    let th = 22u32
+    let ty = rect.y + (rect.h.to_i32() - th.to_i32()) / 2
+    let track = Rect { x: rect.x, y: ty, w: tw, h: th }
+    c.fill_rounded_rect(track, 3.0f32, false, if on { pal.amber } else { pal.surface_alt })
+    c.stroke_rounded_rect(track, 3.0f32, false, 1.0f32, if on { pal.amber } else { pal.rule })
+    let kx = if on { track.x + 25 } else { track.x + 4 }
+    let knob = Rect { x: kx, y: track.y + 4, w: 15u32, h: 14u32 }
+    c.fill_rounded_rect(knob, 2.0f32, false, if on { pal.on_amber } else { pal.ink })
+    if label.len() > 0 {
+        let fg = ensure_contrast(pal.ink, c.sample_region_avg(rect), cs_min_ratio(ctx))
+        c.draw_text(track.x + tw.to_i32() + 10, cs_center_y(rect, 1u32), label, 1u32, fg)
+    }
+    c.record_semantic("impeccable.switch", label, if on { "on" } else { "off" }, rect, ctx.glass_depth)
+}
+
+/// Draws an Impeccable crisp ruled slider.
+pub fn draw_impeccable_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = cs_clamp_f32(value, 0.0f32, 1.0f32)
+    let start_x = rect.x + 8
+    let track_w = if rect.w > 16u32 { rect.w - 16u32 } else { rect.w }
+    let mid_y = rect.y + rect.h.to_i32() / 2
+    c.fill_rect(Rect { x: start_x, y: mid_y - 2, w: track_w, h: 4u32 }, pal.rule)
+    let fill_w = (track_w.to_f32() * v).to_u32()
+    if fill_w > 0u32 {
+        c.fill_rect(Rect { x: start_x, y: mid_y - 2, w: fill_w, h: 4u32 }, pal.burnt_orange)
+    }
+    let kx = start_x + (track_w.to_f32() * v).to_i32() - 6
+    let knob = Rect { x: kx, y: mid_y - 7, w: 12u32, h: 14u32 }
+    c.fill_rounded_rect(knob, 2.0f32, false, pal.surface)
+    c.stroke_rounded_rect(knob, 2.0f32, false, 1.5f32, pal.ink)
+    if label.len() > 0 {
+        let fg = ensure_contrast(pal.ink_muted, c.sample_region_avg(rect), cs_min_ratio(ctx))
+        c.draw_text(start_x, rect.y + 1, label, 1u32, fg)
+    }
+    c.record_semantic("impeccable.slider", label, "${cs_percent(v)}%", rect, ctx.glass_depth)
+}
+
+/// Draws an Impeccable architectural text field.
+pub fn draw_impeccable_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rounded_rect(rect, 3.0f32, false, pal.surface)
+    c.stroke_rounded_rect(rect, 3.0f32, false, if focused { 2.0f32 } else { 1.0f32 }, if focused { pal.amber } else { pal.rule })
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    c.draw_text(rect.x + 12, rect.y + 6, label, 1u32, ensure_contrast(if focused { pal.amber } else { pal.ink_muted }, bg_avg, min_r))
+    if value.len() > 0 {
+        c.draw_text(rect.x + 12, rect.y + 22, value, 1u32, ensure_contrast(pal.ink, bg_avg, min_r))
+    }
+    c.record_semantic("impeccable.text_field", label, if focused { "focused:$value" } else { value }, rect, ctx.glass_depth)
+}
+
+/// Draws an Impeccable edge-aligned navigation bar with top rule and Amber active underline.
+pub fn draw_impeccable_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = ImpeccablePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(rect, pal.surface)
+    c.fill_rect(Rect { x: rect.x, y: rect.y, w: rect.w, h: 2u32 }, pal.ink)
+    let count = items.len()
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                let ind_w = cs_min_u32(42u32, seg_w - 10u32)
+                let ix = sx + ((seg_w - ind_w) / 2u32).to_i32()
+                c.fill_rect(Rect { x: ix, y: rect.y + rect.h.to_i32() - 4, w: ind_w, h: 3u32 }, pal.burnt_orange)
+            }
+            let fg = ensure_contrast(if is_active { pal.ink } else { pal.ink_muted }, bg_avg, min_r)
+            c.draw_text(cs_center_x(item_rect, items[i], 1u32), cs_center_y(item_rect, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("impeccable.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}
+
+// ===========================================================================
+// 2. HALLMARK (Archival paper stock, two rule weights, one chromatic signal)
+//    Follows the Hallmark v2.0.0 Floor: no blur, no purple gradients, no nested cards.
+// ===========================================================================
+
+/// Curated Hallmark v2.0.0 theme families.
+@derive(Copy, Eq, Show)
+pub enum HallmarkTheme { Coral, Almanac, Atelier }
+
+/// Color tokens for the Hallmark editorial design system.
+@derive(Copy, Eq, Show)
+pub struct HallmarkPalette {
+    pub theme: HallmarkTheme
+    pub paper: Rgba
+    pub sheet: Rgba
+    pub ink: Rgba
+    pub ink_muted: Rgba
+    pub rule_heavy: Rgba
+    pub rule_hair: Rgba
+    pub signal: Rgba
+    pub on_signal: Rgba
+}
+
+/// Emphasis variants for Hallmark buttons.
+@derive(Copy, Eq, Show)
+pub enum HallmarkButtonKind { Primary, Secondary, Link }
+
+/// Returns the WCAG-verified Hallmark palette for `theme`, `brightness`, and `high_contrast`.
+pub fn HallmarkPalette.for_theme(
+    theme: HallmarkTheme,
+    brightness: Brightness,
+    high_contrast: bool,
+) -> HallmarkPalette {
+    let min_r = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let (paper, sheet, signal) = match theme {
+                .Coral => (Rgba.rgb(243u8, 241u8, 236u8), WHITE, Rgba.rgb(201u8, 59u8, 43u8))
+                .Almanac => (Rgba.rgb(218u8, 224u8, 234u8), Rgba.rgb(248u8, 250u8, 253u8), Rgba.rgb(184u8, 29u8, 78u8))
+                .Atelier => (Rgba.rgb(245u8, 240u8, 231u8), Rgba.rgb(253u8, 251u8, 247u8), Rgba.rgb(34u8, 66u8, 124u8))
+            }
+            let ink = ensure_contrast(Rgba.rgb(18u8, 22u8, 30u8), sheet, min_r)
+            let ink_muted = ensure_contrast(Rgba.rgb(74u8, 82u8, 94u8), paper, min_r)
+            let sig = if high_contrast { Rgba.lerp(signal, BLACK, 0.36f32) } else { signal }
+            HallmarkPalette {
+                theme: theme
+                paper: paper
+                sheet: sheet
+                ink: ink
+                ink_muted: ink_muted
+                rule_heavy: ink
+                rule_hair: if high_contrast { ink } else { Rgba.lerp(paper, ink, 0.24f32) }
+                signal: sig
+                on_signal: ensure_contrast(WHITE, sig, min_r)
+            }
+        }
+        .Dark => {
+            let (paper, sheet, signal) = match theme {
+                .Coral => (Rgba.rgb(18u8, 20u8, 24u8), Rgba.rgb(26u8, 29u8, 35u8), Rgba.rgb(248u8, 134u8, 112u8))
+                .Almanac => (Rgba.rgb(16u8, 20u8, 28u8), Rgba.rgb(24u8, 30u8, 42u8), Rgba.rgb(244u8, 114u8, 152u8))
+                .Atelier => (Rgba.rgb(20u8, 19u8, 17u8), Rgba.rgb(30u8, 28u8, 25u8), Rgba.rgb(138u8, 174u8, 238u8))
+            }
+            let ink = ensure_contrast(Rgba.rgb(242u8, 240u8, 236u8), sheet, min_r)
+            let ink_muted = ensure_contrast(Rgba.rgb(174u8, 178u8, 188u8), paper, min_r)
+            HallmarkPalette {
+                theme: theme
+                paper: paper
+                sheet: sheet
+                ink: ink
+                ink_muted: ink_muted
+                rule_heavy: ink
+                rule_hair: if high_contrast { ink } else { Rgba.lerp(paper, ink, 0.28f32) }
+                signal: signal
+                on_signal: ensure_contrast(BLACK, signal, min_r)
+            }
+        }
+    }
+}
+
+/// Returns the default Hallmark `.Coral` palette for `brightness` and `high_contrast`.
+pub fn HallmarkPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> HallmarkPalette {
+    HallmarkPalette.for_theme(.Coral, brightness, high_contrast)
+}
+
+/// Draws a Hallmark button (single primary button style, sharp 2px architectural radius).
+pub fn draw_hallmark_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: HallmarkButtonKind,
+) {
+    let pal = HallmarkPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 2.0f32
+    match kind {
+        .Primary => {
+            c.fill_rounded_rect(rect, r, false, pal.signal)
+        }
+        .Secondary => {
+            c.fill_rounded_rect(rect, r, false, pal.sheet)
+            c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.rule_heavy)
+        }
+        .Link => {
+            let line_y = rect.y + rect.h.to_i32() - 8
+            let lw = cs_min_u32(measure_text(label, 1u32), rect.w)
+            let lx = cs_center_x(rect, label, 1u32)
+            c.fill_rect(Rect { x: lx, y: line_y, w: lw, h: 1u32 }, pal.signal)
+        }
+    }
+    let fg_pref = match kind {
+        .Primary => pal.on_signal
+        .Secondary => pal.ink
+        .Link => pal.signal
+    }
+    let fg = ensure_contrast(fg_pref, c.sample_region_avg(rect), cs_min_ratio(ctx))
+    c.draw_text(cs_center_x(rect, label, 1u32), cs_center_y(rect, 1u32), label, 1u32, fg)
+    let st = match kind { .Primary => "primary", .Secondary => "secondary", .Link => "link" }
+    c.record_semantic("hallmark.button", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a flat Hallmark archival sheet with two-weight horizontal rules (no shadow, no rounded blur).
+pub fn draw_hallmark_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = HallmarkPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(rect, pal.sheet)
+    // Two-weight typographic rule grammar: 2px heavy top rule, 1px bottom hairline.
+    c.fill_rect(Rect { x: rect.x, y: rect.y, w: rect.w, h: 2u32 }, pal.rule_heavy)
+    c.fill_rect(Rect { x: rect.x, y: rect.y + rect.h.to_i32() - 1, w: rect.w, h: 1u32 }, pal.rule_hair)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    c.draw_text(rect.x + 14, rect.y + 14, title, 2u32, ensure_contrast(pal.ink, bg_avg, min_r))
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 14, rect.y + 36, subtitle, 1u32, ensure_contrast(pal.ink_muted, bg_avg, min_r))
+    }
+    c.record_semantic("hallmark.card", title, subtitle, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws Hallmark's signature Almanac/Index specimen block:
+/// heavy top rule, display head, single signal figure, and ruled key-value rows.
+pub fn draw_hallmark_specimen(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    theme: HallmarkTheme,
+    heading: str,
+    figure: str,
+    rows: [(str, str)],
+) {
+    let pal = HallmarkPalette.for_theme(theme, ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(rect, pal.sheet)
+    c.fill_rect(Rect { x: rect.x, y: rect.y, w: rect.w, h: 2u32 }, pal.rule_heavy)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    c.draw_text(rect.x + 14, rect.y + 14, heading, 2u32, ensure_contrast(pal.ink, bg_avg, min_r))
+    c.draw_text(rect.x + 14, rect.y + 38, figure, 2u32, ensure_contrast(pal.signal, bg_avg, min_r))
+
+    let ry = rect.y + 64
+    for i in 0..rows.len() {
+        if ry + 20 > rect.y + rect.h.to_i32() - 6 { break }
+        c.fill_rect(Rect { x: rect.x + 14, y: ry, w: rect.w - 28u32, h: 1u32 }, pal.rule_hair)
+        let (k, v) = rows[i]
+        c.draw_text(rect.x + 14, ry + 6, k, 1u32, ensure_contrast(pal.ink_muted, bg_avg, min_r))
+        let vw = measure_text(v, 1u32)
+        let vx = rect.x + rect.w.to_i32() - 14 - vw.to_i32()
+        c.draw_text(vx, ry + 6, v, 1u32, ensure_contrast(pal.ink, bg_avg, min_r))
+        ry += 22
+    }
+    c.fill_rect(Rect { x: rect.x, y: rect.y + rect.h.to_i32() - 1, w: rect.w, h: 1u32 }, pal.rule_heavy)
+    c.record_semantic("hallmark.specimen", heading, figure, rect, ctx.glass_depth)
+}
+
+/// Draws a Hallmark ruled toggle switch.
+pub fn draw_hallmark_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = HallmarkPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let tw = 42u32
+    let th = 22u32
+    let ty = rect.y + (rect.h.to_i32() - th.to_i32()) / 2
+    let track = Rect { x: rect.x, y: ty, w: tw, h: th }
+    c.fill_rect(track, if on { pal.signal } else { pal.paper })
+    c.stroke_rounded_rect(track, 0.0f32, false, 1.0f32, pal.rule_heavy)
+    let kx = if on { track.x + 23 } else { track.x + 3 }
+    c.fill_rect(Rect { x: kx, y: track.y + 3, w: 16u32, h: 16u32 }, if on { pal.on_signal } else { pal.ink })
+    if label.len() > 0 {
+        let fg = ensure_contrast(pal.ink, c.sample_region_avg(rect), cs_min_ratio(ctx))
+        c.draw_text(track.x + tw.to_i32() + 10, cs_center_y(rect, 1u32), label, 1u32, fg)
+    }
+    c.record_semantic("hallmark.switch", label, if on { "on" } else { "off" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Hallmark hairline slider.
+pub fn draw_hallmark_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = HallmarkPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = cs_clamp_f32(value, 0.0f32, 1.0f32)
+    let start_x = rect.x + 8
+    let track_w = if rect.w > 16u32 { rect.w - 16u32 } else { rect.w }
+    let mid_y = rect.y + rect.h.to_i32() / 2
+    c.fill_rect(Rect { x: start_x, y: mid_y - 1, w: track_w, h: 2u32 }, pal.rule_hair)
+    let fill_w = (track_w.to_f32() * v).to_u32()
+    if fill_w > 0u32 {
+        c.fill_rect(Rect { x: start_x, y: mid_y - 1, w: fill_w, h: 2u32 }, pal.signal)
+    }
+    let kx = start_x + (track_w.to_f32() * v).to_i32() - 5
+    c.fill_rect(Rect { x: kx, y: mid_y - 7, w: 10u32, h: 14u32 }, pal.rule_heavy)
+    if label.len() > 0 {
+        let fg = ensure_contrast(pal.ink_muted, c.sample_region_avg(rect), cs_min_ratio(ctx))
+        c.draw_text(start_x, rect.y + 1, label, 1u32, fg)
+    }
+    c.record_semantic("hallmark.slider", label, "${cs_percent(v)}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Hallmark ruled text field with instant high-contrast focus frame.
+pub fn draw_hallmark_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = HallmarkPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(rect, pal.sheet)
+    c.stroke_rounded_rect(rect, 0.0f32, false, if focused { 2.0f32 } else { 1.0f32 }, if focused { pal.signal } else { pal.rule_hair })
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    c.draw_text(rect.x + 12, rect.y + 6, label, 1u32, ensure_contrast(if focused { pal.signal } else { pal.ink_muted }, bg_avg, min_r))
+    if value.len() > 0 {
+        c.draw_text(rect.x + 12, rect.y + 22, value, 1u32, ensure_contrast(pal.ink, bg_avg, min_r))
+    }
+    c.record_semantic("hallmark.text_field", label, if focused { "focused:$value" } else { value }, rect, ctx.glass_depth)
+}
+
+/// Draws a Hallmark edge-aligned nav bar with crisp two-weight top rule and signal indicator.
+pub fn draw_hallmark_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = HallmarkPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(rect, pal.sheet)
+    c.fill_rect(Rect { x: rect.x, y: rect.y, w: rect.w, h: 2u32 }, pal.rule_heavy)
+    let count = items.len()
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = cs_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                let ind_w = cs_min_u32(measure_text(items[i], 1u32) + 8u32, seg_w - 8u32)
+                let ix = sx + ((seg_w - ind_w) / 2u32).to_i32()
+                c.fill_rect(Rect { x: ix, y: rect.y + rect.h.to_i32() - 10, w: ind_w, h: 2u32 }, pal.signal)
+            }
+            let fg = ensure_contrast(if is_active { pal.signal } else { pal.ink_muted }, bg_avg, min_r)
+            c.draw_text(cs_center_x(item_rect, items[i], 1u32), cs_center_y(item_rect, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("hallmark.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}

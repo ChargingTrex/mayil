@@ -1,0 +1,84 @@
+/// Unit tests covering all 9 pure-Blood icon packs (248 icons), standalone `draw_icon`,
+/// `render_icon_sheet`, pack/query filtering, and JSON export.
+namespace mayil
+
+priv fn has_visible_pixels(f: MediaFrame) -> bool {
+    let visible: u64 = 0
+    let i: u64 = 3
+    while i < f.pixels.len() {
+        if f.pixels[i] > 16u8 { visible += 1 }
+        i += 4
+    }
+    visible > 8
+}
+
+test "All 9 icon packs load with 248 total icons" {
+    let packs = icon_packs()
+    assert packs.len() == 9
+    let all = all_icons()
+    assert all.len() == 248
+    assert builtin_icons().len() == 24
+    assert icons_in_pack("material").len() == 40
+    assert icons_in_pack("cupertino").len() == 40
+    assert icons_in_pack("lucide").len() == 32
+    assert icons_in_pack("heroicons").len() == 24
+    assert icons_in_pack("tabler").len() == 24
+    assert icons_in_pack("phosphor").len() == 24
+    assert icons_in_pack("feather").len() == 20
+    assert icons_in_pack("bootstrap").len() == 20
+}
+
+test "Representative icons from every pack rasterize cleanly via pkg/svg" {
+    let samples: [(str, str)] = [
+        ("mayil", "sparkle"),
+        ("material", "auto_awesome"),
+        ("cupertino", "sparkles"),
+        ("lucide", "git-branch"),
+        ("heroicons", "check-badge"),
+        ("tabler", "brand-figma"),
+        ("phosphor", "bezier-curve"),
+        ("feather", "feather"),
+        ("bootstrap", "shield-lock"),
+    ]
+    for (pack, name) in samples {
+        let frame = render_icon_pack(pack, name, 32u32, .Some(Rgba.rgb(45u8, 212u8, 191u8))) catch {
+            _ => { assert false; return }
+        }
+        assert frame.width == 32u32
+        assert frame.height == 32u32
+        assert has_visible_pixels(frame)
+    }
+}
+
+test "draw_icon supports containers and records icon semantics" {
+    let c = Canvas.new(260u32, 80u32, Rgba.rgb(11u8, 14u8, 26u8)) catch { _ => { assert false; return } }
+    let ctx = MayilContext { brightness: .Dark, surface: .Glass }
+    let containers: [IconContainer] = [.Plain, .Circle, .Squircle, .Rounded, .Glass]
+    for i in 0..containers.len() {
+        let r = Rect { x: 10 + i.to_i32() * 48, y: 18, w: 40u32, h: 40u32 }
+        draw_icon(mut c, ctx, r, "auto_awesome", .Some("material"), .Some(Rgba.rgb(45u8, 212u8, 191u8)), containers[i])
+    }
+    assert c.semantics.len() == 5
+    for node in c.semantics {
+        assert node.role == "icon"
+        assert node.label == "auto_awesome"
+    }
+}
+
+test "render_icon_sheet and filtered icons_to_json work cleanly" {
+    let sheet = render_icon_sheet(.Some("material"), 4u32, 48u32, 8u32, .Dark, .None) catch {
+        _ => { assert false; return }
+    }
+    assert sheet.width > 200u32
+    assert sheet.height > 120u32
+    assert sheet.semantics.len() == 8
+
+    let filtered = icons_filter("spark", .None, .None)
+    assert filtered.len() >= 4
+
+    let json = icons_to_json()
+    let parsed = std.json.Value.parse(json) catch { _ => { assert false; return } }
+    let _ = parsed
+    assert json.contains("\"pack_count\":9")
+    assert json.contains("\"count\":248")
+}

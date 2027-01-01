@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>mayil — Pure-Blood UI Library (6 Design Systems · SVG Studio · GIF89a · Dynamic Island)</title>
-  <meta name="description" content="Interactive element catalog, 6 UI design systems (Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist), pure-Blood SVG Studio & animated GIF89a morphs, 24 SVG icons, multilingual matrix, and Figma-to-Blood codegen." />
+  <title>mayil v0.3.0 — 8 Design Systems · 248 Standalone Icons · SVG Studio &amp; GIF89a</title>
+  <meta name="description" content="Pure-Blood UI library with 8 design systems (Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist, Impeccable, Hallmark), 248 standalone vector icons across 9 packs, SVG Studio & animated GIF89a morphs, multilingual matrix, and Figma-to-Blood codegen." />
   <style>
     :root {
       --bg: #0b0e1a;
-      --bg-elev: rgba(20, 26, 46, 0.74);
+      --bg-elev: rgba(20, 26, 46, 0.76);
       --bg-card: rgba(24, 31, 56, 0.68);
       --border: rgba(148, 163, 255, 0.18);
       --border-strong: rgba(94, 234, 212, 0.44);
@@ -23,8 +23,8 @@
     }
     html[data-theme="light"] {
       --bg: #f4f6fc;
-      --bg-elev: rgba(255, 255, 255, 0.84);
-      --bg-card: rgba(255, 255, 255, 0.82);
+      --bg-elev: rgba(255, 255, 255, 0.86);
+      --bg-card: rgba(255, 255, 255, 0.84);
       --border: rgba(15, 23, 42, 0.12);
       --border-strong: rgba(13, 148, 136, 0.45);
       --text: #0f172a;
@@ -42,9 +42,9 @@
       font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: var(--text);
       background:
-        radial-gradient(64rem 42rem at 12% -6%, rgba(129, 140, 248, 0.24), transparent 55%),
-        radial-gradient(52rem 36rem at 88% 8%, rgba(45, 212, 191, 0.18), transparent 55%),
-        radial-gradient(48rem 32rem at 60% 85%, rgba(244, 114, 182, 0.12), transparent 60%),
+        radial-gradient(64rem 42rem at 12% -6%, rgba(129, 140, 248, 0.22), transparent 55%),
+        radial-gradient(52rem 36rem at 88% 8%, rgba(45, 212, 191, 0.16), transparent 55%),
+        radial-gradient(48rem 32rem at 60% 85%, rgba(244, 114, 182, 0.10), transparent 60%),
         var(--bg);
       line-height: 1.55;
       min-height: 100vh;
@@ -59,17 +59,14 @@
       background: var(--bg-elev);
       border-bottom: 1px solid var(--border);
     }
-    .nav {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 16px; padding: 14px 0; flex-wrap: wrap;
-    }
+    .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; flex-wrap: wrap; }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; }
     .brand-dot {
       width: 14px; height: 14px; border-radius: 50%;
       background: conic-gradient(from 40deg, var(--accent), var(--accent-2), var(--accent-3), var(--accent));
       box-shadow: 0 0 14px var(--accent);
     }
-    .nav-links { display: flex; align-items: center; gap: 16px; font-size: 0.92rem; flex-wrap: wrap; }
+    .nav-links { display: flex; align-items: center; gap: 14px; font-size: 0.9rem; flex-wrap: wrap; }
     .nav-links a { color: var(--muted); font-weight: 500; }
     .nav-links a:hover { color: var(--text); text-decoration: none; }
     button.btn, a.btn {
@@ -77,177 +74,113 @@
       padding: 8px 14px; border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--bg-card); color: var(--text);
-      font-weight: 600; font-size: 0.88rem; cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+      font-weight: 600; font-size: 0.86rem; cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
     }
     button.btn:hover, a.btn:hover { transform: translateY(-1px); border-color: var(--border-strong); text-decoration: none; }
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      color: #06101c; border-color: transparent;
-    }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #06101c; border-color: transparent; }
     html[data-theme="light"] .btn-primary { color: #ffffff; }
-    .hero { padding: 54px 0 32px; text-align: center; }
+    .hero { padding: 52px 0 30px; text-align: center; }
     .badge-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
-    .badge {
-      font-size: 0.78rem; font-weight: 600; padding: 4px 12px; border-radius: 999px;
-      background: var(--pill-bg); border: 1px solid var(--border); color: var(--text);
-    }
+    .badge { font-size: 0.78rem; font-weight: 600; padding: 4px 12px; border-radius: 999px; background: var(--pill-bg); border: 1px solid var(--border); color: var(--text); }
     h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height: 1.08; margin: 0 0 14px; letter-spacing: -0.03em; }
-    .grad {
-      background: linear-gradient(120deg, var(--accent), var(--accent-2), var(--accent-3));
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-    }
-    .subtitle { max-width: 760px; margin: 0 auto 26px; color: var(--muted); font-size: 1.06rem; }
+    .grad { background: linear-gradient(120deg, var(--accent), var(--accent-2), var(--accent-3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .subtitle { max-width: 780px; margin: 0 auto 26px; color: var(--muted); font-size: 1.05rem; }
     .cta-row { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
-    .stats {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 12px; margin: 36px 0 12px;
-    }
-    .stat {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px;
-      padding: 16px; backdrop-filter: blur(14px); text-align: center;
-    }
-    .stat b { display: block; font-size: 1.65rem; color: var(--accent); line-height: 1.1; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 34px 0 10px; }
+    .stat { background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; padding: 16px; backdrop-filter: blur(14px); text-align: center; }
+    .stat b { display: block; font-size: 1.6rem; color: var(--accent); line-height: 1.1; }
     .stat span { font-size: 0.84rem; color: var(--muted); }
-    section { padding: 42px 0; }
+    section { padding: 40px 0; }
     h2 { font-size: 1.65rem; margin: 0 0 8px; letter-spacing: -0.02em; }
-    .section-lead { color: var(--muted); margin: 0 0 22px; }
-    .preview-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px;
-    }
-    .phone-card {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 24px;
-      padding: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px;
-    }
-    .phone-card img {
-      width: 100%; border-radius: 18px; border: 1px solid var(--border); display: block;
-    }
+    .section-lead { color: var(--muted); margin: 0 0 20px; }
+    .preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 18px; }
+    .phone-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 24px; padding: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px; }
+    .phone-card img { width: 100%; border-radius: 18px; border: 1px solid var(--border); display: block; }
     .phone-card h3 { margin: 0; font-size: 0.98rem; }
     .phone-card p { margin: 0; font-size: 0.82rem; color: var(--muted); }
-    .gif-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;
+    .gif-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .gif-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px; padding: 16px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; box-shadow: var(--shadow); }
+    .gif-card img { width: 160px; height: 160px; border-radius: 16px; border: 1px solid var(--border); background: #0b0e1a; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+    input[type="search"], select {
+      padding: 9px 12px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font-size: 0.92rem;
     }
-    .gif-card {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px;
-      padding: 16px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center;
-      box-shadow: var(--shadow);
-    }
-    .gif-card img {
-      width: 160px; height: 160px; border-radius: 16px; border: 1px solid var(--border); background: #0b0e1a;
-    }
-    .playground {
-      display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start;
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 22px; padding: 20px;
-      box-shadow: var(--shadow);
-    }
-    @media (max-width: 820px) { .playground { grid-template-columns: 1fr; } }
-    .pg-stage {
-      display: flex; flex-direction: column; align-items: center; gap: 10px;
-    }
-    .pg-svg-wrap {
-      width: 260px; height: 260px; border-radius: 20px;
-      background: radial-gradient(circle at 30% 25%, rgba(99, 91, 255, 0.2), rgba(11, 14, 26, 0.98));
-      border: 1px solid var(--border-strong);
-      display: flex; align-items: center; justify-content: center;
-      cursor: pointer; user-select: none;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-    .pg-svg-wrap:hover { box-shadow: 0 0 28px rgba(45, 212, 191, 0.25); }
-    .pg-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
-    .pg-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; color: var(--muted); }
-    .pg-field select, .pg-field input[type="range"], .pg-field input[type="color"] {
-      background: var(--code-bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 6px 8px; font-size: 0.88rem;
-    }
-    .pg-field input[type="color"] { height: 34px; padding: 2px; width: 100%; cursor: pointer; }
-    .controls {
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px;
-    }
-    input[type="search"] {
-      flex: 1; min-width: 220px; padding: 10px 14px; border-radius: 12px;
-      border: 1px solid var(--border); background: var(--bg-card); color: var(--text);
-      font-size: 0.95rem;
-    }
-    .chip {
-      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--bg-card); color: var(--muted); font-size: 0.82rem; font-weight: 600; cursor: pointer;
-    }
+    input[type="search"] { flex: 1; min-width: 220px; }
+    .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: var(--muted); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
     .chip.active { background: var(--accent); color: #06101c; border-color: transparent; }
     html[data-theme="light"] .chip.active { color: #fff; }
-    .catalog-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px;
-    }
-    .cat-card {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 14px; display: flex; flex-direction: column; gap: 8px;
-      backdrop-filter: blur(10px);
-    }
-    .cat-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .cat-head h3 { margin: 0; font-size: 1rem; }
-    .layer-tag {
-      font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
-      padding: 2px 8px; border-radius: 999px; background: var(--pill-bg); color: var(--accent-2);
-      white-space: nowrap;
-    }
-    .cat-card p { margin: 0; font-size: 0.86rem; color: var(--muted); }
-    pre, code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.8rem;
-    }
-    .sig {
-      background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
-      padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; margin: 0;
-    }
-    .icon-toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-    .icon-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px;
-    }
+    .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; }
     .icon-card {
       background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px;
       padding: 14px 8px; text-align: center; cursor: pointer;
       transition: transform 0.12s ease, border-color 0.12s ease;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
     }
     .icon-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
-    .icon-preview { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-bottom: 6px; }
-    .icon-card span { font-size: 0.8rem; font-weight: 600; display: block; }
-    .icon-card small { font-size: 0.68rem; color: var(--muted); }
+    .icon-box {
+      display: flex; align-items: center; justify-content: center;
+      width: 56px; height: 56px;
+    }
+    .icon-box.circle { border-radius: 50%; background: rgba(148, 163, 255, 0.12); border: 1px solid var(--border); }
+    .icon-box.squircle { border-radius: 16px; background: rgba(148, 163, 255, 0.12); border: 1px solid var(--border); }
+    .icon-box.rounded { border-radius: 10px; background: rgba(148, 163, 255, 0.12); border: 1px solid var(--border); }
+    .icon-box.glass { border-radius: 16px; background: linear-gradient(135deg, rgba(255,255,255,0.16), rgba(45,212,191,0.08)); border: 1px solid rgba(255,255,255,0.28); backdrop-filter: blur(12px); }
+    .icon-card span { font-size: 0.78rem; font-weight: 600; word-break: break-word; line-height: 1.2; }
+    .icon-card small { font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+    .cat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .cat-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .cat-head h3 { margin: 0; font-size: 1rem; }
+    .layer-tag { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; background: var(--pill-bg); color: var(--accent-2); white-space: nowrap; }
+    .cat-card p { margin: 0; font-size: 0.85rem; color: var(--muted); }
+    pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8rem; }
+    .sig { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+    .playground { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; background: var(--bg-card); border: 1px solid var(--border); border-radius: 22px; padding: 20px; box-shadow: var(--shadow); }
+    @media (max-width: 820px) { .playground { grid-template-columns: 1fr; } }
+    .pg-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .pg-svg-wrap { width: 260px; height: 260px; border-radius: 20px; background: radial-gradient(circle at 30% 25%, rgba(99, 91, 255, 0.2), rgba(11, 14, 26, 0.98)); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
+    .pg-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .pg-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; color: var(--muted); }
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); }
     table { width: 100%; border-collapse: collapse; min-width: 680px; }
     th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 0.88rem; vertical-align: top; }
     th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
     tr:last-child td { border-bottom: 0; }
-    .figma-split {
-      display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 18px; align-items: start;
-    }
+    .figma-split { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 18px; align-items: start; }
     @media (max-width: 820px) { .figma-split { grid-template-columns: 1fr; } }
-    .panel {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; padding: 16px;
+    .panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; padding: 16px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(4, 7, 16, 0.76); backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; padding: 20px; z-index: 100;
     }
-    .toast {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px;
-      font-size: 0.85rem; font-weight: 600; opacity: 0; pointer-events: none;
-      transition: opacity 0.18s ease; z-index: 90;
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(680px, 100%); background: var(--bg); border: 1px solid var(--border-strong);
+      border-radius: 24px; padding: 22px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px;
     }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .size-row { display: flex; align-items: center; justify-content: space-around; gap: 12px; flex-wrap: wrap; padding: 18px; border-radius: 16px; border: 1px solid var(--border); background: #0b0e1a; }
+    .size-row.light { background: #f8fafc; }
+    .size-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #94a3b8; font-size: 0.72rem; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.18s ease; z-index: 120; }
     .toast.show { opacity: 1; }
-    footer {
-      border-top: 1px solid var(--border); padding: 28px 0 44px; color: var(--muted);
-      font-size: 0.86rem; text-align: center;
-    }
+    footer { border-top: 1px solid var(--border); padding: 28px 0 44px; color: var(--muted); font-size: 0.86rem; text-align: center; }
+    .note { font-size: 0.82rem; color: var(--muted); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-card); margin-bottom: 14px; }
   </style>
 </head>
 <body>
   <header>
     <div class="container nav">
-      <div class="brand"><span class="brand-dot"></span><span>mayil</span><span style="color:var(--muted);font-weight:500;font-size:0.9rem;">மயில் v0.2.0</span></div>
+      <div class="brand"><span class="brand-dot"></span><span>mayil</span><span style="color:var(--muted);font-weight:500;font-size:0.9rem;">மயில் v0.3.0</span></div>
       <nav class="nav-links">
-        <a href="#previews">Design Systems</a>
-        <a href="#svg-studio">SVG Studio &amp; GIFs</a>
-        <a href="#elements">Elements</a>
-        <a href="#icons">Icons</a>
+        <a href="#previews">8 Systems</a>
+        <a href="#icons">248 Icons</a>
+        <a href="#svg-studio">SVG Studio</a>
+        <a href="#elements">Catalog</a>
         <a href="#i18n">Languages</a>
         <a href="#figma">Figma → Blood</a>
-        <a href="#agents">AI Agents</a>
         <button class="btn" id="themeToggle" type="button">Light / Dark</button>
       </nav>
     </div>
@@ -258,108 +191,90 @@
       <div class="badge-row">
         <span class="badge">Pure Blood 0.0.26</span>
         <span class="badge">caps: [] · Zero FFI</span>
-        <span class="badge">6 Design Systems</span>
+        <span class="badge">8 Design Systems</span>
+        <span class="badge">248 Icons · 9 Packs</span>
+        <span class="badge">Impeccable &amp; Hallmark</span>
         <span class="badge">SVG Studio + GIF89a</span>
-        <span class="badge">Liquid Glass + Dynamic Island</span>
-        <span class="badge">Figma → Code</span>
       </div>
-      <h1><span class="grad">mayil</span> UI Library &amp; SVG Studio</h1>
+      <h1><span class="grad">mayil</span> UI Library, Icons &amp; SVG Studio</h1>
       <p class="subtitle">
-        A pure-Blood, zero-FFI UI toolkit with <strong>Material 3, Cupertino, Stripe, Shadcn, Fluent 2, and Neo-Brutalist</strong> design systems,
-        a full <strong>SVG editor, morpher &amp; interactive hit-tester</strong>, pure-Blood <strong>animated GIF89a encoding</strong>,
-        Dynamic Island building blocks, Glassmorphic / Liquid Glass surfaces, 24 SVG icons, multilingual support, and Figma-to-Blood codegen.
+        Pure-Blood, zero-FFI UI toolkit featuring <strong>Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist, Impeccable, and Hallmark</strong>,
+        <strong>248 standalone vector icons across 9 popular packs</strong>, a pure-Blood <strong>SVG Studio &amp; GIF89a morph encoder</strong>,
+        Dynamic Island building blocks, Liquid Glass, multilingual text layout, and Figma-to-Blood codegen.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/ChargingTrex/mayil" target="_blank" rel="noreferrer">View on GitHub</a>
-        <a class="btn" href="#svg-studio">Try SVG Playground</a>
-        <a class="btn" href="./catalog.json" target="_blank">catalog.json</a>
+        <a class="btn" href="#icons">Explore 248 Icons</a>
+        <a class="btn" href="#svg-studio">SVG Playground</a>
         <a class="btn" href="./icons.json" target="_blank">icons.json</a>
-        <a class="btn" href="./i18n.json" target="_blank">i18n.json</a>
+        <a class="btn" href="./catalog.json" target="_blank">catalog.json</a>
       </div>
       <div class="stats">
-        <div class="stat"><b>6</b><span>Design Systems</span></div>
-        <div class="stat"><b id="statElements">75</b><span>Cataloged Elements</span></div>
-        <div class="stat"><b id="statIcons">24</b><span>Pure-Blood SVG Icons</span></div>
-        <div class="stat"><b>38/38</b><span>Tests Passing</span></div>
-        <div class="stat"><b>1.3 MiB</b><span>Release CLI Binary</span></div>
+        <div class="stat"><b>8</b><span>Design Systems</span></div>
+        <div class="stat"><b id="statIcons">248</b><span>Standalone Icons (9 Packs)</span></div>
+        <div class="stat"><b id="statElements">81</b><span>Cataloged Elements</span></div>
+        <div class="stat"><b>46/46</b><span>Tests Passing</span></div>
+        <div class="stat"><b>1.5 MiB</b><span>Release CLI Binary</span></div>
       </div>
     </section>
 
     <section id="previews">
-      <h2>6 Design Systems + Multilingual &amp; Figma Renders</h2>
+      <h2>8 Design Systems + Standalone Icons, Multilingual &amp; Figma</h2>
       <p class="section-lead">Every PNG below was rendered headlessly by <code>mayil-demo</code> inside Blood 0.0.26 — zero browser, zero OS window, zero FFI.</p>
       <div class="preview-grid">
-        <div class="phone-card">
-          <img src="./previews/m3-dark-glass.png" alt="Material 3 Dark Glass + Dynamic Island Compact" loading="lazy" />
-          <h3>Material 3 · Dark Glass</h3>
-          <p>Dynamic Island Compact, AI Thinking orb, luminance-tinted SVG check, vivid active switch &amp; button.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/cupertino-light-liquid.png" alt="Cupertino Light Liquid Glass + Expanded Dynamic Island" loading="lazy" />
-          <h3>Cupertino · Light Liquid</h3>
-          <p>Continuous squircles, Expanded Dynamic Island with sparkline/waveform, 4-tab Cupertino bottom bar.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/stripe-light.png" alt="Stripe Light Dashboard" loading="lazy" />
-          <h3>Stripe · Light Dashboard</h3>
-          <p>Signature Blurple, KPI metric card (<code>$124.8K</code>, <code>+18.4%</code>), mini sparkline, delta badges &amp; focus ring.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/shadcn-dark.png" alt="Shadcn Dark Zinc" loading="lazy" />
-          <h3>Shadcn · Dark Zinc</h3>
-          <p>Monochrome Zinc tokens, crisp 8px radius, hairline borders, inverted primary CTA &amp; badges.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/fluent-glass.png" alt="Fluent 2 Dark Acrylic" loading="lazy" />
-          <h3>Fluent 2 · Dark Acrylic</h3>
-          <p>Windows 11 Mica/Acrylic translucent glass surfaces, Fluent Blue accents &amp; bottom focus underline.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/brutalist-light.png" alt="Neo-Brutalist Light" loading="lazy" />
-          <h3>Neo-Brutalist · Light</h3>
-          <p>Sharp corners, bold 2.5px ink borders, solid <code>+4,+4</code> offset shadows &amp; OLED Dynamic Island.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/multilingual-i18n.png" alt="Multilingual Tamil, Japanese, Russian, Chinese showcase" loading="lazy" />
-          <h3>Multilingual Showcase</h3>
-          <p>Built-in pure-Blood bitmap glyphs for Tamil, Japanese, Russian, Chinese, and Latin inside Glass cards.</p>
-        </div>
-        <div class="phone-card">
-          <img src="./previews/figma-rendered.png" alt="Rendered directly from Figma REST API JSON" loading="lazy" />
-          <h3>Figma JSON → Render</h3>
-          <p>Rendered straight from <code>examples/sample_figma.json</code> via <code>mayil-demo figma --render</code>.</p>
-        </div>
+        <div class="phone-card"><img src="./previews/m3-dark-glass.png" alt="Material 3 Dark Glass" loading="lazy" /><h3>Material 3 · Dark Glass</h3><p>Dynamic Island Compact, AI Thinking orb, luminance-tinted SVG check, vivid glass controls.</p></div>
+        <div class="phone-card"><img src="./previews/cupertino-light-liquid.png" alt="Cupertino Light Liquid Glass" loading="lazy" /><h3>Cupertino · Light Liquid</h3><p>Continuous squircles, Expanded Dynamic Island, 4-tab Cupertino bottom bar.</p></div>
+        <div class="phone-card"><img src="./previews/stripe-light.png" alt="Stripe Light Dashboard" loading="lazy" /><h3>Stripe · Light Dashboard</h3><p>Signature Blurple, KPI metric card (<code>$124.8K</code>, <code>+18.4%</code>), mini sparkline &amp; delta pills.</p></div>
+        <div class="phone-card"><img src="./previews/shadcn-dark.png" alt="Shadcn Dark Zinc" loading="lazy" /><h3>Shadcn · Dark Zinc</h3><p>Monochrome Zinc tokens, crisp 8px radius, hairline borders, inverted primary CTA.</p></div>
+        <div class="phone-card"><img src="./previews/fluent-glass.png" alt="Fluent 2 Dark Acrylic" loading="lazy" /><h3>Fluent 2 · Dark Acrylic</h3><p>Windows 11 Mica/Acrylic glass surfaces, Fluent Blue &amp; bottom focus underline.</p></div>
+        <div class="phone-card"><img src="./previews/brutalist-light.png" alt="Neo-Brutalist Light" loading="lazy" /><h3>Neo-Brutalist · Light</h3><p>Bold 2.5px ink borders, solid <code>+4,+4</code> offset shadows &amp; OLED Dynamic Island.</p></div>
+        <div class="phone-card"><img src="./previews/impeccable-light.png" alt="Impeccable Light Editorial" loading="lazy" /><h3>Impeccable · Editorial</h3><p>Warm parchment, Amber &amp; Burnt Orange poster blocks — zero blur, zero purple gradients.</p></div>
+        <div class="phone-card"><img src="./previews/hallmark-light.png" alt="Hallmark Light Archival Folio" loading="lazy" /><h3>Hallmark · Archival Folio</h3><p>Two-weight horizontal rules, Coral signal, flat specimen sheet, zero nested cards.</p></div>
+        <div class="phone-card"><img src="./previews/multilingual-i18n.png" alt="Multilingual Showcase" loading="lazy" /><h3>Multilingual Showcase</h3><p>Tamil, Japanese, Russian, Chinese &amp; Latin bitmap glyphs inside Glass cards.</p></div>
+        <div class="phone-card"><img src="./previews/figma-rendered.png" alt="Figma JSON Render" loading="lazy" /><h3>Figma JSON → Render</h3><p>Rendered directly from <code>examples/sample_figma.json</code> via <code>mayil-demo figma</code>.</p></div>
       </div>
+      <div style="display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:18px;align-items:stretch;">
+        <div class="phone-card"><img src="./previews/icons-standalone.png" alt="Pure-Blood standalone icon contact sheet" loading="lazy" /><h3>Pure-Blood Standalone Icon Contact Sheet</h3><p>Rendered by <code>mayil-demo icon-sheet --cols 6 --size 64 --max 24 --theme dark --tint "#2dd4bf"</code>.</p></div>
+        <div class="phone-card" style="justify-content:center;align-items:center;text-align:center;"><img src="./previews/icon-sparkle-standalone.png" alt="Standalone Material auto_awesome squircle icon" style="max-width:180px;" loading="lazy" /><h3>Standalone Squircle Icon</h3><p><code>mayil-demo icon auto_awesome --pack material --container squircle</code></p></div>
+      </div>
+    </section>
+
+    <section id="icons">
+      <h2>Standalone Multi-Pack Icon Explorer (248 Icons · 9 Packs)</h2>
+      <p class="section-lead">Click any icon to open the <strong>Standalone Icon Inspector</strong> with multi-size previews (24 / 48 / 96 / 128 px), SVG download, Blood <code>draw_icon(...)</code> snippet, and CLI render command.</p>
+      <div class="note">
+        <strong>Clean-room note:</strong> All 9 packs are license-safe, pure-Blood curated SVG equivalents (zero external files or proprietary Apple SF Symbols assets redistributed). Loaded live from <a href="./icons.json"><code>docs/icons.json</code></a>.
+      </div>
+      <div class="controls">
+        <input id="iconSearch" type="search" placeholder="Search 248 icons by name, pack, category, or tag (e.g. sparkle, stripe, git, figma, phone)..." />
+        <label style="font-size:0.85rem;color:var(--muted);">Tint <input type="color" id="iconTint" value="#2dd4bf" style="vertical-align:middle;" /></label>
+        <select id="iconContainer" aria-label="Icon container style">
+          <option value="squircle" selected>Squircle</option>
+          <option value="circle">Circle</option>
+          <option value="rounded">Rounded</option>
+          <option value="glass">Liquid Glass</option>
+          <option value="plain">Plain</option>
+        </select>
+        <span id="iconResultCount" style="font-size:0.84rem;color:var(--muted);"></span>
+      </div>
+      <div id="packChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;"></div>
+      <div id="iconGrid" class="icon-grid"></div>
     </section>
 
     <section id="svg-studio">
       <h2>Pure-Blood SVG Studio, Morphing GIFs &amp; Interactive Playground</h2>
-      <p class="section-lead">Author, parse, edit, transform-bake, morph, hit-test, and export looping <strong>GIF89a</strong> animations directly from pure Blood (<code>pkg/mayil/svg_studio.blood</code> &amp; <code>pkg/mayil/gif_encode.blood</code>).</p>
-
+      <p class="section-lead">Author, parse, edit, transform-bake, morph, hit-test, and export looping <strong>GIF89a</strong> animations directly from pure Blood.</p>
       <div class="gif-grid">
-        <div class="gif-card">
-          <img src="./previews/morph-ai-orb.gif" alt="AI Orb to Sparkle to Hexagon pure-Blood GIF" />
-          <strong>AI Orb → Sparkle → Hexagon</strong>
-          <pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif ai-orb --size 160 --fps 15 -o morph-ai-orb.gif</pre>
-        </div>
-        <div class="gif-card">
-          <img src="./previews/morph-play-pause.gif" alt="Play to Pause pure-Blood GIF" />
-          <strong>Play ↔ Pause</strong>
-          <pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif play-pause --size 160 --fps 15 -o morph-play-pause.gif</pre>
-        </div>
-        <div class="gif-card">
-          <img src="./previews/morph-heart-star.gif" alt="Diamond to Star to Pulse pure-Blood GIF" />
-          <strong>Diamond → Star → Pulse</strong>
-          <pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif heart-star --size 160 --fps 15 -o morph-heart-star.gif</pre>
-        </div>
+        <div class="gif-card"><img src="./previews/morph-ai-orb.gif" alt="AI Orb Morph GIF" /><strong>AI Orb → Sparkle → Hexagon</strong><pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif ai-orb --size 160 --fps 15 -o morph-ai-orb.gif</pre></div>
+        <div class="gif-card"><img src="./previews/morph-play-pause.gif" alt="Play Pause Morph GIF" /><strong>Play ↔ Pause</strong><pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif play-pause --size 160 --fps 15 -o morph-play-pause.gif</pre></div>
+        <div class="gif-card"><img src="./previews/morph-heart-star.gif" alt="Heart Star Morph GIF" /><strong>Diamond → Star → Pulse</strong><pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif heart-star --size 160 --fps 15 -o morph-heart-star.gif</pre></div>
       </div>
-
       <div class="playground">
         <div class="pg-stage">
           <div class="pg-svg-wrap" id="pgStage" title="Hover or click to morph interactively!">
             <svg id="pgSvg" width="220" height="220" viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">
               <circle id="pgHalo" cx="110" cy="110" r="78" fill="#635bff" fill-opacity="0.18" />
-              <polygon id="pgShape" points="" fill="#635bff" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" />
+              <polygon id="pgShape" points="" fill="#635bff" stroke="#2dd4bf" stroke-width="4" stroke-linejoin="round" />
             </svg>
           </div>
           <small style="color:var(--muted);">Hover to tilt · Click to toggle morph</small>
@@ -370,39 +285,12 @@
         </div>
         <div>
           <div class="pg-controls">
-            <label class="pg-field">Base Shape
-              <select id="pgShapeA">
-                <option value="circle" selected>Circle</option>
-                <option value="square">Square</option>
-                <option value="sparkle">4-Point Sparkle</option>
-                <option value="star5">5-Point Star</option>
-                <option value="hex">Hexagon</option>
-              </select>
-            </label>
-            <label class="pg-field">Morph Target
-              <select id="pgShapeB">
-                <option value="sparkle" selected>4-Point Sparkle</option>
-                <option value="star5">5-Point Star</option>
-                <option value="hex">Hexagon</option>
-                <option value="square">Square</option>
-                <option value="circle">Circle</option>
-              </select>
-            </label>
-            <label class="pg-field">Fill Color
-              <input id="pgFill" type="color" value="#635bff" />
-            </label>
-            <label class="pg-field">Stroke Color
-              <input id="pgStroke" type="color" value="#2dd4bf" />
-            </label>
-            <label class="pg-field">Morph t: <span id="pgTVal">0%</span>
-              <input id="pgT" type="range" min="0" max="100" value="0" />
-            </label>
-            <label class="pg-field">Rotation: <span id="pgRotVal">0°</span>
-              <input id="pgRot" type="range" min="-180" max="180" value="0" />
-            </label>
-            <label class="pg-field">Scale: <span id="pgScaleVal">1.00×</span>
-              <input id="pgScale" type="range" min="60" max="140" value="100" />
-            </label>
+            <label class="pg-field">Base Shape <select id="pgShapeA"><option value="circle" selected>Circle</option><option value="square">Square</option><option value="sparkle">4-Point Sparkle</option><option value="star5">5-Point Star</option><option value="hex">Hexagon</option></select></label>
+            <label class="pg-field">Morph Target <select id="pgShapeB"><option value="sparkle" selected>4-Point Sparkle</option><option value="star5">5-Point Star</option><option value="hex">Hexagon</option><option value="square">Square</option><option value="circle">Circle</option></select></label>
+            <label class="pg-field">Fill <input id="pgFill" type="color" value="#635bff" /></label>
+            <label class="pg-field">Stroke <input id="pgStroke" type="color" value="#2dd4bf" /></label>
+            <label class="pg-field">Morph t: <span id="pgTVal">0%</span> <input id="pgT" type="range" min="0" max="100" value="0" /></label>
+            <label class="pg-field">Rotation: <span id="pgRotVal">0°</span> <input id="pgRot" type="range" min="-180" max="180" value="0" /></label>
           </div>
           <pre class="sig" id="pgBloodCode" style="max-height:220px;"></pre>
         </div>
@@ -411,110 +299,74 @@
 
     <section id="elements">
       <h2>Interactive Element Catalog</h2>
-      <p class="section-lead">Powered directly by <a href="./catalog.json"><code>docs/catalog.json</code></a> — generated by <code>mayil-demo catalog --json</code> for humans and AI coding agents.</p>
+      <p class="section-lead">Powered directly by <a href="./catalog.json"><code>docs/catalog.json</code></a> — generated by <code>mayil-demo catalog --json</code> for humans and AI agents.</p>
       <div class="controls">
-        <input id="catalogSearch" type="search" placeholder="Search widgets, styles, svg, gif, island, glass, figma..." />
+        <input id="catalogSearch" type="search" placeholder="Search widgets, impeccable, hallmark, icons, svg, gif, island..." />
         <div id="layerChips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
       </div>
       <div id="catalogGrid" class="catalog-grid"></div>
     </section>
 
-    <section id="icons">
-      <h2>24 Built-in SVG Icons</h2>
-      <p class="section-lead">Click any icon to copy its pure-Blood <code>mayil.render_icon(...)</code> snippet. Tinting preserves dark inner strokes and alpha.</p>
-      <div class="icon-toolbar">
-        <label>Tint <input type="color" id="iconTint" value="#2dd4bf" /></label>
-        <label>Size <input type="range" id="iconSize" min="18" max="44" value="28" /> <span id="iconSizeLabel">28px</span></label>
-      </div>
-      <div id="iconGrid" class="icon-grid"></div>
-    </section>
-
     <section id="i18n">
       <h2>Multilingual Compatibility Matrix</h2>
-      <p class="section-lead">Honest breakdown of pure-Blood headless CPU rendering vs future native/web system font shaping. Loaded from <a href="./i18n.json"><code>docs/i18n.json</code></a>.</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Script</th>
-              <th>Sample</th>
-              <th>UTF-8 &amp; Layout</th>
-              <th>Headless CPU (<code>mayil</code> today)</th>
-              <th>Native / Web Hosts</th>
-            </tr>
-          </thead>
-          <tbody id="i18nBody"></tbody>
-        </table>
-      </div>
+      <div class="table-wrap"><table><thead><tr><th>Script</th><th>Sample</th><th>UTF-8 &amp; Layout</th><th>Headless CPU</th><th>Native / Web Hosts</th></tr></thead><tbody id="i18nBody"></tbody></table></div>
     </section>
 
     <section id="figma">
       <h2>Figma → Blood Codegen</h2>
-      <p class="section-lead">Feed any Figma REST API file JSON, <code>/nodes</code> response, or direct <code>FRAME</code> JSON to <code>mayil-demo figma</code> to emit Blood UI code and render a PNG preview.</p>
       <div class="figma-split">
         <div class="panel">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
             <strong>Generated Blood Code (<code>docs/examples/figma_generated.blood</code>)</strong>
             <button class="btn" id="copyFigmaBtn" type="button">Copy Code</button>
           </div>
-          <pre class="sig" id="figmaCode" style="max-height:480px;">Loading generated Blood code…</pre>
+          <pre class="sig" id="figmaCode" style="max-height:460px;">Loading…</pre>
         </div>
-        <div class="phone-card">
-          <img src="./previews/figma-rendered.png" alt="Rendered Figma preview" loading="lazy" />
-          <h3>Output PNG (390×844)</h3>
-          <p><code>mayil-demo figma examples/sample_figma.json --platform cupertino --surface glass --theme dark --fn render_ai_screen --out-code ... --render ...</code></p>
-        </div>
-      </div>
-    </section>
-
-    <section id="agents">
-      <h2>AI Agent Quickstart &amp; Built-in Skill</h2>
-      <p class="section-lead"><code>mayil</code> ships a structured skill at <code>skills/mayil/SKILL.md</code> plus 6 reference docs so coding agents can inspect, design, morph SVGs, and compose UI without guessing APIs.</p>
-      <div class="panel">
-        <pre class="sig"># Install as a Blood package
-blood pkg add --name=mayil https://github.com/ChargingTrex/mayil --tag=v0.2.0
-
-# Render any of the 6 design systems
-mayil-demo render --platform stripe --surface solid --theme light --island compact --ai streaming -o stripe.png
-mayil-demo render --platform shadcn --surface solid --theme dark --island compact --ai thinking -o shadcn.png
-mayil-demo render --platform fluent --surface glass --theme dark --island compact --ai verifying -o fluent.png
-mayil-demo render --platform brutalist --surface solid --theme light --island compact --island-style oled --ai tool -o brutal.png
-
-# SVG Studio: create, edit, morph, export animated GIF89a &amp; test interactions
-mayil-demo svg create ai-orb --size 160 -o orb.svg --render orb.png
-mayil-demo svg edit orb.svg --id core --fill "#2dd4bf" --rotate 45 -o orb2.svg --render orb2.png
-mayil-demo svg morph play-pause --t 0.5 --size 160 -o mid.svg --render mid.png
-mayil-demo svg gif ai-orb --size 160 --fps 15 -o morph-ai-orb.gif
-mayil-demo svg interactive ai-orb --size 160 --hover 80,80 --click 80,80 -o active.svg --render active.png
-
-# Discover every element, icon, and script capability as JSON
-mayil-demo catalog --json
-mayil-demo icons --json
-mayil-demo i18n --json</pre>
+        <div class="phone-card"><img src="./previews/figma-rendered.png" alt="Rendered Figma preview" loading="lazy" /><h3>Output PNG (390×844)</h3><p>Generated directly from <code>examples/sample_figma.json</code>.</p></div>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="container">
-      <strong>mayil</strong> (மயில்) v0.2.0 · MIT License · Pure Blood <code>0.0.26</code> (pre-alpha) · Zero FFI ·
-      <a href="https://github.com/ChargingTrex/mayil">GitHub</a>
+      <strong>mayil</strong> (மயில்) v0.3.0 · MIT License · Pure Blood <code>0.0.26</code> · Zero FFI · <a href="https://github.com/ChargingTrex/mayil">GitHub</a>
     </div>
   </footer>
+
+  <!-- Standalone Icon Inspector Modal -->
+  <div class="modal-backdrop" id="iconModal" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalTitle" style="margin:0;"></h3>
+          <small id="modalMeta" style="color:var(--muted);"></small>
+        </div>
+        <button class="btn" id="modalClose" type="button">Close</button>
+      </div>
+      <div class="size-row" id="modalPreviewRow"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="modalDownloadSvg" type="button">Download .svg</button>
+        <button class="btn" id="modalCopySvg" type="button">Copy &lt;svg&gt;</button>
+        <button class="btn" id="modalCopyBlood" type="button">Copy Blood draw_icon</button>
+        <button class="btn" id="modalCopyCli" type="button">Copy CLI command</button>
+        <button class="btn" id="modalToggleBg" type="button">Toggle Light/Dark Preview</button>
+      </div>
+      <pre class="sig" id="modalSnippet"></pre>
+    </div>
+  </div>
 
   <div class="toast" id="toast">Copied!</div>
 
   <script>
     const $ = (id) => document.getElementById(id);
     const toast = (msg) => {
-      const el = $("toast");
-      el.textContent = msg;
-      el.classList.add("show");
+      const el = $("toast"); el.textContent = msg; el.classList.add("show");
       setTimeout(() => el.classList.remove("show"), 1600);
     };
     const copyText = (text, label) => {
       navigator.clipboard?.writeText(text).then(() => toast(label || "Copied!")).catch(() => toast("Copy failed"));
     };
+    const hexToRgb = (h) => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
 
     $("themeToggle").addEventListener("click", () => {
       const html = document.documentElement;
@@ -525,204 +377,156 @@ mayil-demo i18n --json</pre>
       renderIcons();
     });
 
-    // --- Interactive SVG Studio Playground ---
-    const SAMPLES = 48;
-    const CX = 110, CY = 110, R = 66;
-    function hexToRgb(h) {
-      return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
-    }
+    // --- Interactive SVG Playground ---
+    const SAMPLES = 48, CX = 110, CY = 110, R = 66;
     function buildRing(kind) {
       const pts = [];
       for (let i = 0; i < SAMPLES; i++) {
         const ang = -Math.PI / 2 + (i / SAMPLES) * Math.PI * 2;
-        if (kind === "circle") {
-          pts.push([CX + Math.cos(ang) * R, CY + Math.sin(ang) * R]);
-        } else if (kind === "square") {
-          const c = Math.cos(ang), s = Math.sin(ang);
-          const m = Math.max(Math.abs(c), Math.abs(s));
-          pts.push([CX + (c / m) * (R * 0.92), CY + (s / m) * (R * 0.92)]);
-        } else if (kind === "hex") {
-          const sides = 6;
-          const step = (Math.PI * 2) / sides;
-          const rel = ((ang + Math.PI / 2) % step + step) % step;
-          const rr = (R * Math.cos(step / 2)) / Math.cos(rel - step / 2);
-          pts.push([CX + Math.cos(ang) * rr, CY + Math.sin(ang) * rr]);
-        } else {
-          const n = kind === "sparkle" ? 4 : 5;
-          const outer = R * 1.12, inner = kind === "sparkle" ? R * 0.36 : R * 0.48;
-          const seg = (i / SAMPLES) * (n * 2);
-          const idx = Math.floor(seg), f = seg - idx;
-          const a0 = -Math.PI / 2 + (idx / (n * 2)) * Math.PI * 2;
-          const a1 = -Math.PI / 2 + (((idx + 1) % (n * 2)) / (n * 2)) * Math.PI * 2;
-          const r0 = idx % 2 === 0 ? outer : inner;
-          const r1 = idx % 2 === 0 ? inner : outer;
-          pts.push([
-            CX + Math.cos(a0) * r0 * (1 - f) + Math.cos(a1) * r1 * f,
-            CY + Math.sin(a0) * r0 * (1 - f) + Math.sin(a1) * r1 * f,
-          ]);
-        }
+        if (kind === "circle") pts.push([CX + Math.cos(ang)*R, CY + Math.sin(ang)*R]);
+        else if (kind === "square") { const c = Math.cos(ang), s = Math.sin(ang), m = Math.max(Math.abs(c), Math.abs(s)); pts.push([CX + (c/m)*(R*0.92), CY + (s/m)*(R*0.92)]); }
+        else if (kind === "hex") { const step = Math.PI/3, rel = ((ang+Math.PI/2)%step+step)%step, rr = (R*Math.cos(step/2))/Math.cos(rel-step/2); pts.push([CX + Math.cos(ang)*rr, CY + Math.sin(ang)*rr]); }
+        else { const n = kind==="sparkle"?4:5, outer = R*1.12, inner = kind==="sparkle"?R*0.36:R*0.48, seg = (i/SAMPLES)*(n*2), idx = Math.floor(seg), f = seg-idx; const a0 = -Math.PI/2+(idx/(n*2))*Math.PI*2, a1 = -Math.PI/2+(((idx+1)%(n*2))/(n*2))*Math.PI*2; const r0 = idx%2===0?outer:inner, r1 = idx%2===0?inner:outer; pts.push([CX+Math.cos(a0)*r0*(1-f)+Math.cos(a1)*r1*f, CY+Math.sin(a0)*r0*(1-f)+Math.sin(a1)*r1*f]); }
       }
       return pts;
     }
-
-    let pgHovered = false;
-    let pgToggled = false;
-    let pgAnimating = false;
-    let pgRaf = 0;
-
-    function bloodShapeExpr(kind) {
-      if (kind === "circle") return `a.add_circle("core", 80.0f32, 80.0f32, 48.0f32, style)`
-      if (kind === "square") return `a.add_rect("core", 36.0f32, 36.0f32, 88.0f32, 88.0f32, 6.0f32, style)`
-      if (kind === "hex") return `a.add_regular_polygon("core", 80.0f32, 80.0f32, 52.0f32, 6u32, -90.0f32, style)`
-      if (kind === "sparkle") return `a.add_star("core", 80.0f32, 80.0f32, 56.0f32, 18.0f32, 4u32, -90.0f32, style)`
-      return `a.add_star("core", 80.0f32, 80.0f32, 56.0f32, 24.0f32, 5u32, -90.0f32, style)`
+    let pgHovered = false, pgToggled = false, pgAnim = false, pgRaf = 0;
+    function bloodShapeExpr(k, v) {
+      if (k === "circle") return `${v}.add_circle("core", 80.0f32, 80.0f32, 48.0f32, style)`;
+      if (k === "square") return `${v}.add_rect("core", 36.0f32, 36.0f32, 88.0f32, 88.0f32, 6.0f32, style)`;
+      if (k === "hex") return `${v}.add_regular_polygon("core", 80.0f32, 80.0f32, 52.0f32, 6u32, -90.0f32, style)`;
+      if (k === "sparkle") return `${v}.add_star("core", 80.0f32, 80.0f32, 56.0f32, 18.0f32, 4u32, -90.0f32, style)`;
+      return `${v}.add_star("core", 80.0f32, 80.0f32, 56.0f32, 24.0f32, 5u32, -90.0f32, style)`;
     }
-
     function updatePlayground() {
-      const aKind = $("pgShapeA").value;
-      const bKind = $("pgShapeB").value;
-      const t = parseInt($("pgT").value, 10) / 100;
-      const rot = parseInt($("pgRot").value, 10) + (pgHovered ? 12 : 0);
-      const scale = (parseInt($("pgScale").value, 10) / 100) * (pgHovered ? 1.07 : 1.0);
-      const fill = $("pgFill").value;
-      const stroke = $("pgStroke").value;
-
-      $("pgTVal").textContent = Math.round(t * 100) + "%";
-      $("pgRotVal").textContent = parseInt($("pgRot").value, 10) + "°";
-      $("pgScaleVal").textContent = (parseInt($("pgScale").value, 10) / 100).toFixed(2) + "×";
-
-      const ra = buildRing(aKind), rb = buildRing(bKind);
-      const pts = ra.map((p, i) => [p[0] + (rb[i][0] - p[0]) * t, p[1] + (rb[i][1] - p[1]) * t]);
-      const shape = $("pgShape");
-      shape.setAttribute("points", pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
-      shape.setAttribute("fill", fill);
-      shape.setAttribute("stroke", stroke);
-      shape.setAttribute("transform", `translate(${CX} ${CY}) rotate(${rot}) scale(${scale.toFixed(2)}) translate(${-CX} ${-CY})`);
+      const a = $("pgShapeA").value, b = $("pgShapeB").value;
+      const t = parseInt($("pgT").value,10)/100, rot = parseInt($("pgRot").value,10) + (pgHovered?12:0);
+      const fill = $("pgFill").value, stroke = $("pgStroke").value;
+      $("pgTVal").textContent = Math.round(t*100) + "%";
+      $("pgRotVal").textContent = parseInt($("pgRot").value,10) + "°";
+      const ra = buildRing(a), rb = buildRing(b);
+      const pts = ra.map((p,i) => [p[0]+(rb[i][0]-p[0])*t, p[1]+(rb[i][1]-p[1])*t]);
+      $("pgShape").setAttribute("points", pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+      $("pgShape").setAttribute("fill", fill); $("pgShape").setAttribute("stroke", stroke);
+      $("pgShape").setAttribute("transform", `translate(${CX} ${CY}) rotate(${rot}) scale(${pgHovered?1.06:1}) translate(${-CX} ${-CY})`);
       $("pgHalo").setAttribute("fill", fill);
-
-      const [fr, fg, fb] = hexToRgb(fill);
-      const [sr, sg, sb] = hexToRgb(stroke);
-      const code = [
-        `let style = mayil.SvgStyle {`,
-        `    fill: .Some(mayil.Rgba.rgb(${fr}u8, ${fg}u8, ${fb}u8))`,
-        `    stroke: .Some(mayil.Rgba.rgb(${sr}u8, ${sg}u8, ${sb}u8))`,
-        `    stroke_width: 3.0f32`,
-        `}`,
-        `let a = mayil.SvgDoc.new(160u32, 160u32, .Some(mayil.Rgba.rgb(11u8, 14u8, 26u8)))`,
-        `${bloodShapeExpr(aKind)}`,
-        `let b = mayil.SvgDoc.new(160u32, 160u32, .Some(mayil.Rgba.rgb(11u8, 14u8, 26u8)))`,
-        `${bloodShapeExpr(bKind).replace("a.", "b.")}`,
-        `let _ = a.rotate("core", ${parseInt($("pgRot").value, 10).toFixed(1)}f32, 80.0f32, 80.0f32)`,
-        `let _ = a.scale("core", ${(parseInt($("pgScale").value, 10)/100).toFixed(2)}f32, ${(parseInt($("pgScale").value, 10)/100).toFixed(2)}f32)`,
-        `let morphed = mayil.morph_doc(a, b, ${t.toFixed(2)}f32, .EaseInOut)`,
-        `let gif = mayil.svg_timeline_to_gif(mayil.SvgTimeline { frames: [a, b], durations_ms: [700u32, 700u32], easing: .EaseInOut, loop_anim: true }, 160u32, 160u32, 15u32, 0u16)?`,
-      ].join("\n");
+      const [fr,fg,fb] = hexToRgb(fill), [sr,sg,sb] = hexToRgb(stroke);
+      const code = `let style = mayil.SvgStyle { fill: .Some(mayil.Rgba.rgb(${fr}u8, ${fg}u8, ${fb}u8)), stroke: .Some(mayil.Rgba.rgb(${sr}u8, ${sg}u8, ${sb}u8)), stroke_width: 3.0f32 }\nlet a = mayil.SvgDoc.new(160u32, 160u32, .None); ${bloodShapeExpr(a, "a")}\nlet b = mayil.SvgDoc.new(160u32, 160u32, .None); ${bloodShapeExpr(b, "b")}\nlet morphed = mayil.morph_doc(a, b, ${t.toFixed(2)}f32, .EaseInOut)\nlet gif = mayil.svg_timeline_to_gif(mayil.SvgTimeline { frames: [a, b], durations_ms: [700u32, 700u32], easing: .EaseInOut, loop_anim: true }, 160u32, 160u32, 15u32, 0u16)?`;
       $("pgBloodCode").textContent = code;
-      $("pgCopyCode").onclick = () => copyText(code, "Copied Blood SVG Studio snippet");
+      $("pgCopyCode").onclick = () => copyText(code, "Copied Blood SVG snippet");
     }
-
-    ["pgShapeA", "pgShapeB", "pgFill", "pgStroke", "pgT", "pgRot", "pgScale"].forEach((id) => {
-      $(id).addEventListener("input", updatePlayground);
-    });
+    ["pgShapeA","pgShapeB","pgFill","pgStroke","pgT","pgRot"].forEach(id => $(id).addEventListener("input", updatePlayground));
     $("pgStage").addEventListener("mouseenter", () => { pgHovered = true; updatePlayground(); });
     $("pgStage").addEventListener("mouseleave", () => { pgHovered = false; updatePlayground(); });
-    $("pgStage").addEventListener("click", () => {
-      pgToggled = !pgToggled;
-      $("pgT").value = pgToggled ? "100" : "0";
-      updatePlayground();
-    });
+    $("pgStage").addEventListener("click", () => { pgToggled = !pgToggled; $("pgT").value = pgToggled ? "100" : "0"; updatePlayground(); });
     $("pgToggleAnim").addEventListener("click", () => {
-      pgAnimating = !pgAnimating;
-      $("pgToggleAnim").textContent = pgAnimating ? "Pause Morph" : "Animate Morph";
+      pgAnim = !pgAnim; $("pgToggleAnim").textContent = pgAnim ? "Pause Morph" : "Animate Morph";
       const start = performance.now();
-      function tick(now) {
-        if (!pgAnimating) return;
-        const phase = (Math.sin((now - start) / 650) + 1) * 0.5;
-        $("pgT").value = String(Math.round(phase * 100));
-        updatePlayground();
-        pgRaf = requestAnimationFrame(tick);
-      }
-      if (pgAnimating) pgRaf = requestAnimationFrame(tick);
-      else cancelAnimationFrame(pgRaf);
+      const tick = (now) => { if (!pgAnim) return; $("pgT").value = String(Math.round((Math.sin((now-start)/650)+1)*50)); updatePlayground(); pgRaf = requestAnimationFrame(tick); };
+      if (pgAnim) pgRaf = requestAnimationFrame(tick); else cancelAnimationFrame(pgRaf);
     });
     updatePlayground();
 
-    // --- Catalog, Icons, I18n, Figma ---
-    let allItems = [];
-    let activeLayer = "all";
-    let allIcons = [];
+    // --- 248-Icon Standalone Explorer & Inspector Modal ---
+    let allIcons = [], iconPacks = [], activePack = "all";
+    let allItems = [], activeLayer = "all";
+
+    function tintSvg(svg, tint, size) {
+      return svg.replace(/#ffffff/gi, tint).replace(/width="24"/g, `width="${size}"`).replace(/height="24"/g, `height="${size}"`);
+    }
+
+    function openIconModal(icon) {
+      const tint = $("iconTint").value;
+      const container = $("iconContainer").value;
+      const [r, g, b] = hexToRgb(tint);
+      const tinted = tintSvg(icon.svg, tint, 96);
+      const bloodCode = `mayil.draw_icon(mut c, ctx, rect, "${icon.name}", .Some("${icon.pack}"), .Some(mayil.Rgba.rgb(${r}u8, ${g}u8, ${b}u8)), .${container[0].toUpperCase()+container.slice(1)})`;
+      const cliCode = `mayil-demo icon ${icon.name} --pack ${icon.pack} --size 160 --tint "${tint}" --container ${container} -o ${icon.name}.png --svg ${icon.name}.svg`;
+      $("modalTitle").textContent = `${icon.name}`;
+      $("modalMeta").textContent = `pack: ${icon.pack} · category: ${icon.category} · tags: ${icon.tags}`;
+      const row = $("modalPreviewRow");
+      row.innerHTML = [24, 48, 96, 128].map(sz => `<div class="size-slot"><div class="icon-box ${container}" style="width:${sz+18}px;height:${sz+18}px;">${tintSvg(icon.svg, tint, sz)}</div><span>${sz}px</span></div>`).join("");
+      $("modalSnippet").textContent = `${bloodCode}\n\n${cliCode}`;
+      $("modalCopySvg").onclick = () => copyText(tinted, `Copied ${icon.name} SVG`);
+      $("modalCopyBlood").onclick = () => copyText(bloodCode, "Copied Blood draw_icon snippet");
+      $("modalCopyCli").onclick = () => copyText(cliCode, "Copied CLI command");
+      $("modalDownloadSvg").onclick = () => {
+        const blob = new Blob([tinted], { type: "image/svg+xml" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${icon.pack}-${icon.name}.svg`;
+        a.click();
+      };
+      $("iconModal").classList.add("open");
+    }
+    $("modalClose").addEventListener("click", () => $("iconModal").classList.remove("open"));
+    $("iconModal").addEventListener("click", (e) => { if (e.target === $("iconModal")) $("iconModal").classList.remove("open"); });
+    $("modalToggleBg").addEventListener("click", () => $("modalPreviewRow").classList.toggle("light"));
+
+    function renderIcons() {
+      const q = $("iconSearch").value.trim().toLowerCase();
+      const tint = $("iconTint").value;
+      const container = $("iconContainer").value;
+      const filtered = allIcons.filter((ic) => {
+        if (activePack !== "all" && ic.pack !== activePack) return false;
+        if (!q) return true;
+        return [ic.name, ic.pack, ic.category, ic.tags].join(" ").toLowerCase().includes(q);
+      });
+      $("iconResultCount").textContent = `${filtered.length} / ${allIcons.length}`;
+      const grid = $("iconGrid"); grid.innerHTML = "";
+      for (const ic of filtered) {
+        const card = document.createElement("div");
+        card.className = "icon-card";
+        card.innerHTML = `<div class="icon-box ${container}">${tintSvg(ic.svg, tint, 28)}</div><span>${ic.name}</span><small>${ic.pack}</small>`;
+        card.onclick = () => openIconModal(ic);
+        grid.appendChild(card);
+      }
+      if (!filtered.length) grid.innerHTML = `<p style="color:var(--muted);">No icons matched "${q}".</p>`;
+    }
 
     function renderCatalog() {
       const q = $("catalogSearch").value.trim().toLowerCase();
       const filtered = allItems.filter((item) => {
         if (activeLayer !== "all" && item.layer !== activeLayer) return false;
         if (!q) return true;
-        return [item.name, item.layer, item.category, item.summary, item.tags, item.signature]
-          .join(" ").toLowerCase().includes(q);
+        return [item.name, item.layer, item.category, item.summary, item.tags, item.signature].join(" ").toLowerCase().includes(q);
       });
-      const grid = $("catalogGrid");
-      grid.innerHTML = "";
+      const grid = $("catalogGrid"); grid.innerHTML = "";
       for (const item of filtered) {
-        const card = document.createElement("div");
-        card.className = "cat-card";
-        const btn = document.createElement("button");
-        btn.className = "btn";
-        btn.style.alignSelf = "flex-start";
-        btn.type = "button";
-        btn.textContent = "Copy snippet";
-        btn.onclick = () => copyText(item.snippet, `Copied ${item.name} snippet`);
-
-        const head = document.createElement("div");
-        head.className = "cat-head";
-        const h3 = document.createElement("h3");
-        h3.textContent = item.name;
-        const tag = document.createElement("span");
-        tag.className = "layer-tag";
-        tag.textContent = item.layer;
-        head.append(h3, tag);
-
-        const p = document.createElement("p");
-        p.textContent = item.summary;
-
-        const sig = document.createElement("pre");
-        sig.className = "sig";
-        sig.textContent = item.signature;
-
-        card.append(head, p, sig, btn);
-        grid.appendChild(card);
-      }
-      if (!filtered.length) {
-        grid.innerHTML = `<p style="color:var(--muted);">No elements matched "${q}".</p>`;
-      }
-    }
-
-    function renderIcons() {
-      const tint = $("iconTint").value;
-      const size = $("iconSize").value;
-      $("iconSizeLabel").textContent = size + "px";
-      const grid = $("iconGrid");
-      grid.innerHTML = "";
-      for (const icon of allIcons) {
-        const card = document.createElement("div");
-        card.className = "icon-card";
-        const tinted = icon.svg
-          .replace(/#ffffff/gi, tint)
-          .replace(/width="24"/g, `width="${size}"`)
-          .replace(/height="24"/g, `height="${size}"`);
-        card.innerHTML = `<div class="icon-preview">${tinted}</div><span>${icon.name}</span><small>${icon.category}</small>`;
-        card.onclick = () => {
-          const [r, g, b] = hexToRgb(tint);
-          copyText(`mayil.render_icon("${icon.name}", ${size}u32, .Some(mayil.Rgba.rgb(${r}u8, ${g}u8, ${b}u8)))?`, `Copied ${icon.name}`);
-        };
+        const card = document.createElement("div"); card.className = "cat-card";
+        const btn = document.createElement("button"); btn.className = "btn"; btn.style.alignSelf = "flex-start"; btn.type = "button"; btn.textContent = "Copy snippet";
+        btn.onclick = () => copyText(item.snippet, `Copied ${item.name}`);
+        card.innerHTML = `<div class="cat-head"><h3>${item.name}</h3><span class="layer-tag">${item.layer}</span></div><p>${item.summary}</p><pre class="sig">${item.signature}</pre>`;
+        card.appendChild(btn);
         grid.appendChild(card);
       }
     }
 
-    $("catalogSearch").addEventListener("input", renderCatalog);
+    $("iconSearch").addEventListener("input", renderIcons);
     $("iconTint").addEventListener("input", renderIcons);
-    $("iconSize").addEventListener("input", renderIcons);
+    $("iconContainer").addEventListener("change", renderIcons);
+    $("catalogSearch").addEventListener("input", renderCatalog);
 
     async function boot() {
+      try {
+        const iconsData = await (await fetch("./icons.json")).json();
+        allIcons = iconsData.icons || [];
+        iconPacks = iconsData.packs || [];
+        $("statIcons").textContent = allIcons.length;
+        const chips = $("packChips");
+        const allBtn = document.createElement("button");
+        allBtn.type = "button"; allBtn.className = "chip active"; allBtn.textContent = `all (${allIcons.length})`;
+        allBtn.onclick = () => { activePack = "all"; [...chips.children].forEach(c => c.classList.remove("active")); allBtn.classList.add("active"); renderIcons(); };
+        chips.appendChild(allBtn);
+        for (const pk of iconPacks) {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "chip"; b.textContent = `${pk.id} (${pk.count})`; b.title = pk.note;
+          b.onclick = () => { activePack = pk.id; [...chips.children].forEach(c => c.classList.remove("active")); b.classList.add("active"); renderIcons(); };
+          chips.appendChild(b);
+        }
+        renderIcons();
+      } catch (e) { $("iconGrid").textContent = "Failed to load icons.json"; }
+
       try {
         const cat = await (await fetch("./catalog.json")).json();
         allItems = cat.items || [];
@@ -730,31 +534,12 @@ mayil-demo i18n --json</pre>
         const layers = ["all", ...new Set(allItems.map((x) => x.layer))];
         const chips = $("layerChips");
         for (const layer of layers) {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "chip" + (layer === "all" ? " active" : "");
-          b.textContent = layer;
-          b.onclick = () => {
-            activeLayer = layer;
-            for (const c of chips.children) c.classList.remove("active");
-            b.classList.add("active");
-            renderCatalog();
-          };
+          const b = document.createElement("button"); b.type = "button"; b.className = "chip" + (layer === "all" ? " active" : ""); b.textContent = layer;
+          b.onclick = () => { activeLayer = layer; [...chips.children].forEach(c => c.classList.remove("active")); b.classList.add("active"); renderCatalog(); };
           chips.appendChild(b);
         }
         renderCatalog();
-      } catch (e) {
-        $("catalogGrid").textContent = "Failed to load catalog.json";
-      }
-
-      try {
-        const iconsData = await (await fetch("./icons.json")).json();
-        allIcons = iconsData.icons || [];
-        $("statIcons").textContent = allIcons.length;
-        renderIcons();
-      } catch (e) {
-        $("iconGrid").textContent = "Failed to load icons.json";
-      }
+      } catch (e) { $("catalogGrid").textContent = "Failed to load catalog.json"; }
 
       try {
         const i18nData = await (await fetch("./i18n.json")).json();
@@ -764,17 +549,13 @@ mayil-demo i18n --json</pre>
           tr.innerHTML = `<td><strong>${row.script}</strong></td><td style="font-size:1.05rem;">${row.sample}</td><td>${row.utf8_layout}</td><td>${row.headless_cpu}</td><td>${row.native_web}</td>`;
           body.appendChild(tr);
         }
-      } catch (e) {
-        $("i18nBody").innerHTML = `<tr><td colspan="5">Failed to load i18n.json</td></tr>`;
-      }
+      } catch (e) {}
 
       try {
         const code = await (await fetch("./examples/figma_generated.blood")).text();
         $("figmaCode").textContent = code;
         $("copyFigmaBtn").onclick = () => copyText(code, "Copied generated Blood code");
-      } catch (e) {
-        $("figmaCode").textContent = "Failed to load figma_generated.blood";
-      }
+      } catch (e) {}
     }
     boot();
   </script>

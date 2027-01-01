@@ -110,3 +110,29 @@ test "svg create, edit, morph, gif, and interactive subcommands succeed in MemFs
         assert ia.contains("wrote /inter.png")
     }
 }
+
+test "impeccable, hallmark, standalone icon, and icon-sheet commands succeed in MemFs" {
+    provide { std.sys.MemFs } {
+        let imp = run_cli("render --platform impeccable --surface solid --theme light --island hidden -o /imp.png")
+        assert imp.starts_with("wrote /imp.png (390x844,")
+        assert std.sys.Fs.exists("/imp.png")?
+
+        let hm = run_cli("render --platform hallmark --surface solid --theme light --island hidden -o /hm.png")
+        assert hm.starts_with("wrote /hm.png (390x844,")
+        assert std.sys.Fs.exists("/hm.png")?
+
+        let icj = run_cli("icons --json --pack material")
+        let _ = std.json.Value.parse(icj)?
+        assert icj.contains("auto_awesome")
+        assert icj.contains("\"pack\":\"material\"")
+
+        let ic = run_cli("icon auto_awesome --pack material --size 96 --container squircle --tint #2dd4bf -o /ic.png --svg /ic.svg")
+        assert ic.contains("wrote /ic.svg")
+        assert ic.contains("wrote /ic.png")
+        assert std.sys.Fs.exists("/ic.png")?
+
+        let sh = run_cli("icon-sheet --pack cupertino --cols 4 --size 48 --max 8 -o /sheet.png")
+        assert sh.contains("wrote /sheet.png")
+        assert std.sys.Fs.exists("/sheet.png")?
+    }
+}

@@ -785,6 +785,69 @@ pub fn catalog_items() -> Vec<CatalogItem> {
             snippet: "let gif = svg_timeline_to_gif(preset_morph_ai_orb(160u32, blurple, teal), 160u32, 160u32, 15u32, 0u16)?"
             tags: "gif gif89a svg animate morph export lzw encode"
         },
+        // --- Impeccable ---
+        CatalogItem {
+            id: "impeccable.palette"
+            name: "ImpeccablePalette.for_brightness"
+            layer: "impeccable"
+            category: "theme"
+            summary: "Warm parchment, Amber (#B87400), and Burnt Orange (#C55221) editorial palette — zero blur or purple gradients."
+            signature: "ImpeccablePalette.for_brightness(brightness: Brightness, high_contrast: bool) -> ImpeccablePalette"
+            snippet: "let pal = ImpeccablePalette.for_brightness(.Light, false)"
+            tags: "impeccable editorial amber burnt orange craft theme"
+        },
+        CatalogItem {
+            id: "impeccable.widgets"
+            name: "draw_impeccable_editorial_band / button / card / switch / slider / text_field / nav_bar"
+            layer: "impeccable"
+            category: "widgets"
+            summary: "Anti-slop architectural poster widgets with strong top rules, solid surfaces, and crisp 4px radius."
+            signature: "draw_impeccable_editorial_band(mut c, ctx, rect, title, statement, cta_label)"
+            snippet: "draw_impeccable_editorial_band(mut c, ctx, rect, \"DESIGNED\", \"NOT GENERATED\", \"EXPLORE\")"
+            tags: "impeccable editorial band button card switch slider navbar"
+        },
+        // --- Hallmark ---
+        CatalogItem {
+            id: "hallmark.palette"
+            name: "HallmarkPalette.for_theme"
+            layer: "hallmark"
+            category: "theme"
+            summary: "Hallmark v2.0.0 archival paper themes (Coral, Almanac, Atelier) with two rule weights and one signal color."
+            signature: "HallmarkPalette.for_theme(theme: HallmarkTheme, brightness: Brightness, high_contrast: bool) -> HallmarkPalette"
+            snippet: "let pal = HallmarkPalette.for_theme(.Almanac, .Light, false)"
+            tags: "hallmark coral almanac atelier archival editorial theme"
+        },
+        CatalogItem {
+            id: "hallmark.widgets"
+            name: "draw_hallmark_specimen / button / card / switch / slider / text_field / nav_bar"
+            layer: "hallmark"
+            category: "widgets"
+            summary: "Hallmark Floor-compliant flat widgets: heavy/hairline rules, zero shadows, zero nested cards, single signal."
+            signature: "draw_hallmark_specimen(mut c, ctx, rect, theme, heading, figure, rows)"
+            snippet: "draw_hallmark_specimen(mut c, ctx, rect, .Coral, \"INDEX 03\", \"248 ICONS\", [(\"PACKS\", \"9\")])"
+            tags: "hallmark specimen button card switch slider navbar"
+        },
+        // --- Expanded Multi-Pack Standalone Icons ---
+        CatalogItem {
+            id: "icons.packs"
+            name: "all_icons / icon_packs / icons_filter"
+            layer: "icons"
+            category: "vector"
+            summary: "248 standalone pure-Blood vector icons across 9 packs: Mayil, Material (M3), Cupertino/SF-style, Lucide, Heroicons, Tabler, Phosphor, Feather, Bootstrap."
+            signature: "all_icons() -> Vec<IconDef> | icon_packs() -> Vec<IconPackInfo> | icons_filter(query, pack, category)"
+            snippet: "let hits = icons_filter(\"spark\", .Some(\"material\"), .None)"
+            tags: "icons material cupertino sf lucide heroicons tabler phosphor feather bootstrap"
+        },
+        CatalogItem {
+            id: "icons.standalone"
+            name: "draw_icon / render_icon_pack / render_icon_sheet"
+            layer: "icons"
+            category: "widget"
+            summary: "Render standalone icons inside Plain, Circle, Squircle, Rounded, or Glass containers or export contact-sheet PNGs."
+            signature: "draw_icon(mut c, ctx, rect, name, pack, tint, container) | render_icon_sheet(pack, cols, size, max, brightness, tint)"
+            snippet: "draw_icon(mut c, ctx, rect, \"auto_awesome\", .Some(\"material\"), .Some(teal), .Squircle)"
+            tags: "icon standalone container squircle sheet png render"
+        },
     ]
 }
 
@@ -871,7 +934,7 @@ pub fn catalog_to_json(items: Vec<CatalogItem>) -> str {
     }
     let root = cat_new_obj()
     root.push("library", .Str("mayil"))
-    root.push("version", .Str("0.2.0"))
+    root.push("version", .Str("0.3.0"))
     root.push("count", std.json.Value.from_u64(items.len()))
     root.push("items", .List(arr.items))
     root.finish().encode()

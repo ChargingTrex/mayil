@@ -1,0 +1,78 @@
+/// Unit tests for Impeccable and Hallmark palettes, widgets, and adaptive dispatch across all 8 platforms.
+namespace mayil
+
+priv fn cs_diff_pixels(a: Canvas, b: Canvas) -> u64 {
+    let n = a.pixels.len()
+    let diffs: u64 = 0
+    for i in 0..n {
+        if a.pixels[i] != b.pixels[i] { diffs += 1 }
+    }
+    diffs
+}
+
+test "Impeccable and Hallmark palettes enforce WCAG contrast across themes" {
+    for hc in [false, true] {
+        let min_r = if hc { 7.0 } else { 4.5 }
+        for b in [Brightness.Light, Brightness.Dark] {
+            let imp = ImpeccablePalette.for_brightness(b, hc)
+            assert wcag_contrast(imp.ink, imp.surface) >= min_r
+            assert wcag_contrast(imp.ink_muted, imp.surface_alt) >= min_r
+            assert wcag_contrast(imp.on_amber, imp.amber) >= min_r
+            assert wcag_contrast(imp.on_burnt, imp.burnt_orange) >= min_r
+
+            for th in [HallmarkTheme.Coral, HallmarkTheme.Almanac, HallmarkTheme.Atelier] {
+                let hm = HallmarkPalette.for_theme(th, b, hc)
+                assert wcag_contrast(hm.ink, hm.sheet) >= min_r
+                assert wcag_contrast(hm.ink_muted, hm.paper) >= min_r
+                assert wcag_contrast(hm.on_signal, hm.signal) >= min_r
+            }
+        }
+    }
+}
+
+test "Adaptive dispatch supports all 8 platforms with distinct roles and pixels" {
+    let platforms: [Platform] = [
+        .Material, .Cupertino, .Stripe, .Shadcn, .Fluent, .Brutalist, .Impeccable, .Hallmark
+    ]
+    let card_roles: [str] = [
+        "m3.card", "cupertino.card", "stripe.card", "shadcn.card",
+        "fluent.card", "brutalist.card", "impeccable.card", "hallmark.card"
+    ]
+    let btn_roles: [str] = [
+        "m3.button", "cupertino.button", "stripe.button", "shadcn.button",
+        "fluent.button", "brutalist.button", "impeccable.button", "hallmark.button"
+    ]
+    let canvases: Vec<Canvas> = []
+    for i in 0..platforms.len() {
+        let c = Canvas.new(220u32, 140u32, WHITE) catch { _ => { assert false; return } }
+        let ctx = MayilContext { platform: platforms[i], brightness: .Light, surface: .Solid }
+        let inner = draw_adaptive_card(mut c, ctx, Rect { x: 10, y: 10, w: 200u32, h: 120u32 }, "CRAFT", "SYSTEM")
+        draw_adaptive_button(mut c, inner, Rect { x: 24, y: 66, w: 120u32, h: 36u32 }, "APPLY", true)
+        assert c.semantics[0].role == card_roles[i]
+        assert c.semantics[1].role == btn_roles[i]
+        canvases.push(c)
+    }
+    assert cs_diff_pixels(canvases[6], canvases[7]) > 1000
+    assert cs_diff_pixels(canvases[0], canvases[6]) > 1000
+    assert cs_diff_pixels(canvases[2], canvases[7]) > 1000
+}
+
+test "Impeccable editorial band and Hallmark specimen render and record semantics" {
+    let c = Canvas.new(320u32, 260u32, Rgba.rgb(250u8, 247u8, 242u8)) catch { _ => { assert false; return } }
+    let imp_ctx = MayilContext { platform: .Impeccable, brightness: .Light, surface: .Solid }
+    draw_impeccable_editorial_band(
+        mut c, imp_ctx,
+        Rect { x: 16, y: 16, w: 288u32, h: 108u32 },
+        "DESIGNED", "NOT GENERATED", "EXPLORE",
+    )
+    let hm_ctx = MayilContext { platform: .Hallmark, brightness: .Light, surface: .Solid }
+    draw_hallmark_specimen(
+        mut c, hm_ctx,
+        Rect { x: 16, y: 140, w: 288u32, h: 108u32 },
+        .Almanac, "INDEX 03", "248 ICONS",
+        [("PACKS", "9"), ("SYSTEMS", "8")],
+    )
+    assert c.semantics.len() == 2
+    assert c.semantics[0].role == "impeccable.editorial_band"
+    assert c.semantics[1].role == "hallmark.specimen"
+}

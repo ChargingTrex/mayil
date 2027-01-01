@@ -5,31 +5,34 @@ description: Build, inspect, convert Figma designs to, edit/morph/animate SVGs a
 
 # mayil — Pure-Blood UI Library & SVG Studio Skill
 
-*Mayil* (மயில் — Tamil for peacock) is a pure-Blood (`caps: []`, zero FFI) UI library with **6 design systems** (Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist), deterministic headless PNG rendering, **SVG Studio** (create, parse, edit, morph, interactive hit-testing), pure-Blood **animated GIF89a encoding**, 24 SVG icons, Dynamic Island building blocks, Glassmorphic / Liquid Glass surfaces, multilingual text layout, AI chat indicators, and Figma-to-Blood codegen.
+*Mayil* (மயில் — Tamil for peacock) is a pure-Blood (`caps: []`, zero FFI) UI library with **8 design systems** (Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist, Impeccable, Hallmark), deterministic headless PNG rendering, **SVG Studio** (create, parse, edit, morph, interactive hit-testing), pure-Blood **animated GIF89a encoding**, **248 standalone vector icons across 9 popular UI packs**, Dynamic Island building blocks, Glassmorphic / Liquid Glass surfaces, multilingual text layout, AI chat indicators, and Figma-to-Blood codegen.
 
 ## Agent-First Discovery Workflow
 
 1. **List every available element (machine-readable JSON):**
    ```sh
    mayil-demo catalog --json
-   mayil-demo catalog --json --layer stripe
+   mayil-demo catalog --json --layer impeccable
+   mayil-demo catalog --json --layer hallmark
    mayil-demo catalog --json --layer svg_studio
-   mayil-demo catalog --json --search morph
    ```
-2. **List all 24 built-in pure-Blood SVG icons:**
+2. **Browse, filter & render standalone icons (248 icons · 9 packs):**
    ```sh
    mayil-demo icons --json
+   mayil-demo icons --json --pack material
+   mayil-demo icons --pack cupertino --search spark
+   mayil-demo icon auto_awesome --pack material --size 160 --tint "#2dd4bf" --container squircle -o icon.png --svg icon.svg
+   mayil-demo icon-sheet --cols 6 --size 64 --max 24 --theme dark -o sheet.png
    ```
 3. **Check honest script/language support (Tamil, Japanese, Russian, Chinese, Latin, Arabic/RTL):**
    ```sh
    mayil-demo i18n --json
    ```
-4. **Render any of the 6 design systems:**
+4. **Render any of the 8 design systems:**
    ```sh
    mayil-demo render --platform stripe --surface solid --theme light --ai streaming -o stripe.png
-   mayil-demo render --platform shadcn --surface solid --theme dark --ai thinking -o shadcn.png
-   mayil-demo render --platform fluent --surface glass --theme dark --ai verifying -o fluent.png
-   mayil-demo render --platform brutalist --surface solid --theme light --ai tool -o brutal.png
+   mayil-demo render --platform impeccable --surface solid --theme light --island hidden -o impeccable.png
+   mayil-demo render --platform hallmark --surface solid --theme light --island hidden -o hallmark.png
    ```
 5. **Create, edit, morph, interact with SVGs, or export animated GIF89a:**
    ```sh

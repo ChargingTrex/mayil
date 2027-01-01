@@ -1,5 +1,12 @@
-/// Built-in 24x24 pure-Blood SVG icon library rendered via `render_svg` with luminance-preserving tinting.
+/// Built-in 24x24 pure-Blood SVG icon registry (**248 icons across 9 popular UI packs**),
+/// standalone icon display widgets (`draw_icon`), contact-sheet PNG renderer (`render_icon_sheet`),
+/// and JSON export for AI agents & GitHub Pages.
 namespace mayil
+
+/// Wraps inner SVG geometry inside a canonical 24x24 pure-Blood SVG root.
+pub fn wrap_svg_24(body: str) -> str {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">${body}</svg>"
+}
 
 /// Metadata and inline SVG markup for a built-in `mayil` icon.
 @derive(Eq, Show)
@@ -8,162 +15,159 @@ pub struct IconDef {
     pub category: str
     pub tags: str
     pub svg: str
+    pub pack: str = "mayil"
 }
 
-/// Returns all 24 built-in crisp 24x24 vector icons.
-/// Strokes and fills use `#ffffff` (and `#000000` only for interior cutouts) so luminance-preserving tinting works cleanly.
+/// Metadata summarizing an icon pack included in `mayil`.
+@derive(Eq, Show)
+pub struct IconPackInfo {
+    pub id: str
+    pub name: str
+    pub style: str
+    pub count: u64
+    pub note: str
+}
+
+/// Optional visual container drawn behind a standalone icon.
+@derive(Copy, Eq, Show)
+pub enum IconContainer { Plain, Circle, Squircle, Rounded, Glass }
+
+priv fn mayil_icon(name: str, category: str, tags: str, body: str) -> IconDef {
+    IconDef {
+        name: name.clone()
+        category: category.clone()
+        tags: tags.clone()
+        svg: wrap_svg_24(body)
+        pack: "mayil"
+    }
+}
+
+/// Returns the 24 core `mayil` vector icons (preserved for backward compatibility).
 pub fn builtin_icons() -> Vec<IconDef> {
     [
-        IconDef {
-            name: "home"
-            category: "navigation"
-            tags: "house start dashboard main"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M3 11L12 3L21 11V20H15V14H9V20H3Z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "search"
-            category: "navigation"
-            tags: "find lookup magnifier query"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"11\" cy=\"11\" r=\"6.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"16\" y1=\"16\" x2=\"21\" y2=\"21\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "settings"
-            category: "navigation"
-            tags: "gear cog preferences config"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"6\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\" fill=\"#ffffff\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"5\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "sparkle"
-            category: "ai"
-            tags: "magic gemini ai stars generate"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "brain"
-            category: "ai"
-            tags: "thinking reasoning intelligence mind"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"9\" cy=\"9\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"15\" cy=\"9\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"9\" cy=\"15\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"15\" cy=\"15\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/></svg>"
-        },
-        IconDef {
-            name: "bot"
-            category: "ai"
-            tags: "agent assistant robot chat"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"7\" width=\"16\" height=\"12\" rx=\"3\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"7\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"9\" cy=\"13\" r=\"1.5\" fill=\"#ffffff\"/><circle cx=\"15\" cy=\"13\" r=\"1.5\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "terminal"
-            category: "dev"
-            tags: "cli shell command console"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><polyline points=\"7,9 11,12 7,15\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"13\" y1=\"15\" x2=\"17\" y2=\"15\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "play"
-            category: "media"
-            tags: "start run resume video audio"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><polygon points=\"7,5 20,12 7,19\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "pause"
-            category: "media"
-            tags: "stop hold freeze media"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"6\" y=\"5\" width=\"4.5\" height=\"14\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"13.5\" y=\"5\" width=\"4.5\" height=\"14\" rx=\"1\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "mic"
-            category: "media"
-            tags: "microphone voice record audio"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"10\" rx=\"3\" fill=\"#ffffff\"/><path d=\"M5 11A7 7 0 0 0 19 11\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"12\" y1=\"18\" x2=\"12\" y2=\"21\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "waveform"
-            category: "media"
-            tags: "audio sound voice equalizer bars"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"10\" width=\"2.5\" height=\"4\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"7.5\" y=\"6\" width=\"2.5\" height=\"12\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"12\" y=\"3\" width=\"2.5\" height=\"18\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"16.5\" y=\"7\" width=\"2.5\" height=\"10\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"20.5\" y=\"10\" width=\"1.5\" height=\"4\" rx=\"0.7\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "check"
-            category: "action"
-            tags: "done ok success tick verify"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><polyline points=\"4,13 9,18 20,6\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "close"
-            category: "action"
-            tags: "cancel dismiss exit x"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "plus"
-            category: "action"
-            tags: "add new create fab"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "bell"
-            category: "status"
-            tags: "notification alert alarm ring"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M6 16V10A6 6 0 0 1 18 10V16L20 18H4Z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"12\" cy=\"20\" r=\"1.6\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "lock"
-            category: "status"
-            tags: "security private key safe"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"5\" y=\"10\" width=\"14\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><path d=\"M8 10V7A4 4 0 0 1 16 7V10\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"12\" cy=\"15.5\" r=\"1.5\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "sun"
-            category: "theme"
-            tags: "light bright day mode"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"4.5\" fill=\"#ffffff\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"5\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "moon"
-            category: "theme"
-            tags: "dark night crescent mode"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"7\" fill=\"#ffffff\"/><circle cx=\"15.5\" cy=\"9\" r=\"5.5\" fill=\"#000000\"/></svg>"
-        },
-        IconDef {
-            name: "layers"
-            category: "design"
-            tags: "stack glass depth surface"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><polygon points=\"12,3 21,8 12,13 3,8\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><polyline points=\"3,13 12,18 21,13\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><polyline points=\"3,17 12,21.5 21,17\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "code"
-            category: "dev"
-            tags: "source brackets blood snippet"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><polyline points=\"8,7 3,12 8,17\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polyline points=\"16,7 21,12 16,17\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"13.5\" y1=\"5\" x2=\"10.5\" y2=\"19\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "figma"
-            category: "design"
-            tags: "vector prototype layout ui import"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"9\" cy=\"6\" r=\"3\" fill=\"#ffffff\"/><circle cx=\"15\" cy=\"6\" r=\"3\" fill=\"#ffffff\"/><circle cx=\"9\" cy=\"12\" r=\"3\" fill=\"#ffffff\"/><circle cx=\"15\" cy=\"12\" r=\"3\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"9\" cy=\"18\" r=\"3\" fill=\"#ffffff\"/></svg>"
-        },
-        IconDef {
-            name: "globe"
-            category: "i18n"
-            tags: "world language locale international"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"3.5\" y1=\"12\" x2=\"20.5\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"1.8\"/><ellipse cx=\"12\" cy=\"12\" rx=\"4\" ry=\"8.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.8\"/></svg>"
-        },
-        IconDef {
-            name: "image"
-            category: "media"
-            tags: "photo picture gallery frame"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"8.5\" cy=\"9\" r=\"1.8\" fill=\"#ffffff\"/><polyline points=\"5,18 10,13 14,16 17,12 20,18\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"
-        },
-        IconDef {
-            name: "send"
-            category: "action"
-            tags: "submit message chat arrow share"
-            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><polygon points=\"3,11 21,3 14,21 11,13\" fill=\"#ffffff\"/></svg>"
-        },
+        mayil_icon("home", "navigation", "house start dashboard main", "<path d=\"M3 11L12 3L21 11V20H15V14H9V20H3Z\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/>"),
+        mayil_icon("search", "navigation", "find lookup magnifier query", "<circle cx=\"11\" cy=\"11\" r=\"6.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"16\" y1=\"16\" x2=\"21\" y2=\"21\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"),
+        mayil_icon("settings", "navigation", "gear cog preferences config", "<circle cx=\"12\" cy=\"12\" r=\"6\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\" fill=\"#ffffff\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"5\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"),
+        mayil_icon("sparkle", "ai", "magic gemini ai stars generate", "<path d=\"M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z\" fill=\"#ffffff\"/>"),
+        mayil_icon("brain", "ai", "thinking reasoning intelligence mind", "<circle cx=\"9\" cy=\"9\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"15\" cy=\"9\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"9\" cy=\"15\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"15\" cy=\"15\" r=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/>"),
+        mayil_icon("bot", "ai", "agent assistant robot chat", "<rect x=\"4\" y=\"7\" width=\"16\" height=\"12\" rx=\"3\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"7\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"9\" cy=\"13\" r=\"1.5\" fill=\"#ffffff\"/><circle cx=\"15\" cy=\"13\" r=\"1.5\" fill=\"#ffffff\"/>"),
+        mayil_icon("terminal", "dev", "cli shell command console", "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><polyline points=\"7,9 11,12 7,15\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"13\" y1=\"15\" x2=\"17\" y2=\"15\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"),
+        mayil_icon("play", "media", "start run resume video audio", "<polygon points=\"7,5 20,12 7,19\" fill=\"#ffffff\"/>"),
+        mayil_icon("pause", "media", "stop hold freeze media", "<rect x=\"6\" y=\"5\" width=\"4.5\" height=\"14\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"13.5\" y=\"5\" width=\"4.5\" height=\"14\" rx=\"1\" fill=\"#ffffff\"/>"),
+        mayil_icon("mic", "media", "microphone voice record audio", "<rect x=\"9\" y=\"3\" width=\"6\" height=\"10\" rx=\"3\" fill=\"#ffffff\"/><rect x=\"5.5\" y=\"10\" width=\"13\" height=\"6.5\" rx=\"6\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"12\" y1=\"16.8\" x2=\"12\" y2=\"21\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"),
+        mayil_icon("waveform", "media", "audio sound voice equalizer bars", "<rect x=\"3\" y=\"10\" width=\"2.5\" height=\"4\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"7.5\" y=\"6\" width=\"2.5\" height=\"12\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"12\" y=\"3\" width=\"2.5\" height=\"18\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"16.5\" y=\"7\" width=\"2.5\" height=\"10\" rx=\"1\" fill=\"#ffffff\"/><rect x=\"20.5\" y=\"10\" width=\"1.5\" height=\"4\" rx=\"0.7\" fill=\"#ffffff\"/>"),
+        mayil_icon("check", "action", "done ok success tick verify", "<polyline points=\"4,13 9,18 20,6\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"),
+        mayil_icon("close", "action", "cancel dismiss exit x", "<line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>"),
+        mayil_icon("plus", "action", "add new create fab", "<line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>"),
+        mayil_icon("bell", "status", "notification alert alarm ring", "<polygon points=\"6,16 6,10 8.5,6 12,4.5 15.5,6 18,10 18,16 20,18 4,18\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"12\" cy=\"20\" r=\"1.6\" fill=\"#ffffff\"/>"),
+        mayil_icon("lock", "status", "security private key safe", "<rect x=\"5\" y=\"10\" width=\"14\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"8\" y=\"4.5\" width=\"8\" height=\"5.5\" rx=\"4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"12\" cy=\"15.5\" r=\"1.5\" fill=\"#ffffff\"/>"),
+        mayil_icon("sun", "theme", "light bright day mode", "<circle cx=\"12\" cy=\"12\" r=\"4.5\" fill=\"#ffffff\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"5\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"12\" y1=\"19\" x2=\"12\" y2=\"22\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"2\" y1=\"12\" x2=\"5\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"19\" y1=\"12\" x2=\"22\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"),
+        mayil_icon("moon", "theme", "dark night crescent mode", "<circle cx=\"12\" cy=\"12\" r=\"7\" fill=\"#ffffff\"/><circle cx=\"15.5\" cy=\"9\" r=\"5.5\" fill=\"#000000\"/>"),
+        mayil_icon("layers", "design", "stack glass depth surface", "<polygon points=\"12,3 21,8 12,13 3,8\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><polyline points=\"3,13 12,18 21,13\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/><polyline points=\"3,17 12,21.5 21,17\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/>"),
+        mayil_icon("code", "dev", "source brackets blood snippet", "<polyline points=\"8,7 3,12 8,17\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polyline points=\"16,7 21,12 16,17\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"13.5\" y1=\"5\" x2=\"10.5\" y2=\"19\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\"/>"),
+        mayil_icon("figma", "design", "vector prototype layout ui import", "<circle cx=\"9\" cy=\"6\" r=\"3\" fill=\"#ffffff\"/><circle cx=\"15\" cy=\"6\" r=\"3\" fill=\"#ffffff\"/><circle cx=\"9\" cy=\"12\" r=\"3\" fill=\"#ffffff\"/><circle cx=\"15\" cy=\"12\" r=\"3\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"9\" cy=\"18\" r=\"3\" fill=\"#ffffff\"/>"),
+        mayil_icon("globe", "i18n", "world language locale international", "<circle cx=\"12\" cy=\"12\" r=\"8.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><line x1=\"3.5\" y1=\"12\" x2=\"20.5\" y2=\"12\" stroke=\"#ffffff\" stroke-width=\"1.8\"/><ellipse cx=\"12\" cy=\"12\" rx=\"4\" ry=\"8.5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.8\"/>"),
+        mayil_icon("image", "media", "photo picture gallery frame", "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\"/><circle cx=\"8.5\" cy=\"9\" r=\"1.8\" fill=\"#ffffff\"/><polyline points=\"5,18 10,13 14,16 17,12 20,18\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linejoin=\"round\"/>"),
+        mayil_icon("send", "action", "submit message chat arrow share", "<polygon points=\"3,11 21,3 14,21 11,13\" fill=\"#ffffff\"/>"),
     ]
 }
 
-/// Looks up inline SVG markup for a built-in icon by exact name.
-pub fn icon_svg(name: str) -> Option<str> {
-    let icons = builtin_icons()
+/// Returns metadata for all 9 clean-room icon packs bundled in `mayil`.
+pub fn icon_packs() -> Vec<IconPackInfo> {
+    [
+        IconPackInfo { id: "mayil", name: "Mayil Core", style: "mixed", count: 24, note: "Original pure-Blood core UI & AI icons" },
+        IconPackInfo { id: "material", name: "Material Symbols (M3)", style: "filled/stroke", count: 40, note: "Clean-room pure-Blood M3 core subset" },
+        IconPackInfo { id: "cupertino", name: "Cupertino / SF-style", style: "outline", count: 40, note: "Clean-room Apple HIG equivalents (not proprietary Apple assets)" },
+        IconPackInfo { id: "lucide", name: "Lucide-style", style: "stroke", count: 32, note: "Clean-room developer & UI stroke subset" },
+        IconPackInfo { id: "heroicons", name: "Heroicons-style", style: "outline", count: 24, note: "Clean-room Tailwind/product UI subset" },
+        IconPackInfo { id: "tabler", name: "Tabler-style", style: "stroke", count: 24, note: "Clean-room design, media & device subset" },
+        IconPackInfo { id: "phosphor", name: "Phosphor-style", style: "duotone/solid", count: 24, note: "Clean-room creative & AI UI subset" },
+        IconPackInfo { id: "feather", name: "Feather-style", style: "stroke", count: 20, note: "Clean-room lightweight stroke subset" },
+        IconPackInfo { id: "bootstrap", name: "Bootstrap-style", style: "filled", count: 20, note: "Clean-room dashboard & business subset" },
+    ]
+}
+
+/// Returns all 248 standalone vector icons across all 9 packs.
+pub fn all_icons() -> Vec<IconDef> {
+    let out: Vec<IconDef> = []
+    for icon in builtin_icons() { out.push(icon.clone()) }
+    for icon in material_icons() { out.push(icon.clone()) }
+    for icon in cupertino_icons() { out.push(icon.clone()) }
+    for icon in lucide_icons() { out.push(icon.clone()) }
+    for icon in heroicons_icons() { out.push(icon.clone()) }
+    for icon in tabler_icons() { out.push(icon.clone()) }
+    for icon in phosphor_icons() { out.push(icon.clone()) }
+    for icon in feather_icons() { out.push(icon.clone()) }
+    for icon in bootstrap_icons() { out.push(icon.clone()) }
+    out
+}
+
+/// Returns all icons belonging to a specific pack ID.
+pub fn icons_in_pack(pack: str) -> Vec<IconDef> {
+    match pack {
+        "mayil" => builtin_icons()
+        "material" => material_icons()
+        "cupertino" => cupertino_icons()
+        "lucide" => lucide_icons()
+        "heroicons" => heroicons_icons()
+        "tabler" => tabler_icons()
+        "phosphor" => phosphor_icons()
+        "feather" => feather_icons()
+        "bootstrap" => bootstrap_icons()
+        _ => []
+    }
+}
+
+priv fn ic_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+priv fn ic_contains_ci(haystack: str, needle: str) -> bool {
+    if needle.len() == 0 { return true }
+    let hb = std.bytes.Bytes.new()
+    hb.push_str(haystack)
+    let hv = hb.view_of()
+    let nb = std.bytes.Bytes.new()
+    nb.push_str(needle)
+    let nv = nb.view_of()
+    if nv.len() > hv.len() { return false }
+    let limit = hv.len() - nv.len() + 1
+    for i in 0..limit {
+        let matched = for j in 0..nv.len() {
+            if ic_lower(hv[i + j]) != ic_lower(nv[j]) { break false }
+        } else {
+            true
+        }
+        if matched { return true }
+    }
+    false
+}
+
+/// Filters icons across all 9 packs by query, optional exact pack ID, and optional exact category.
+pub fn icons_filter(query: str, pack: Option<str>, category: Option<str>) -> Vec<IconDef> {
+    let source = match pack {
+        .Some(pk) => if pk.len() > 0 && pk != "all" { icons_in_pack(pk) } else { all_icons() }
+        .None => all_icons()
+    }
+    let out: Vec<IconDef> = []
+    for icon in source {
+        if category is .Some(cat) {
+            if cat.len() > 0 && icon.category != cat { continue }
+        }
+        if query.len() == 0
+            || ic_contains_ci(icon.name, query)
+            || ic_contains_ci(icon.pack, query)
+            || ic_contains_ci(icon.category, query)
+            || ic_contains_ci(icon.tags, query) {
+            out.push(icon.clone())
+        }
+    }
+    out
+}
+
+/// Looks up inline SVG markup for an icon inside a specific pack.
+pub fn icon_svg_in_pack(pack: str, name: str) -> Option<str> {
+    let icons = icons_in_pack(pack)
     for icon in icons {
         if icon.name == name {
             return .Some(icon.svg.clone())
@@ -172,27 +176,225 @@ pub fn icon_svg(name: str) -> Option<str> {
     .None
 }
 
-/// Rasterizes a named built-in icon to `size x size` RGBA8 pixels with optional luminance-preserving tint.
-pub fn render_icon(name: str, size: u32, tint: Option<Rgba>) -> MediaFrame fails { Error } {
-    let .Some(svg_markup) = icon_svg(name) else {
-        fail .BadValue { name: "icon", reason: "unknown built-in icon \"$name\"" }
+/// Looks up inline SVG markup by exact name (`mayil` core first, then all packs).
+pub fn icon_svg(name: str) -> Option<str> {
+    if icon_svg_in_pack("mayil", name) is .Some(s) {
+        return .Some(s)
+    }
+    for icon in all_icons() {
+        if icon.name == name {
+            return .Some(icon.svg.clone())
+        }
+    }
+    .None
+}
+
+/// Rasterizes a named icon from a specific pack to `size x size` RGBA8 pixels.
+pub fn render_icon_pack(pack: str, name: str, size: u32, tint: Option<Rgba>) -> MediaFrame fails { Error } {
+    let .Some(svg_markup) = icon_svg_in_pack(pack, name) else {
+        fail .BadValue { name: "icon", reason: "unknown icon \"$pack/$name\"" }
     }
     let b = std.bytes.Bytes.new()
     b.push_str(svg_markup)
     render_svg(b.view_of(), size, size, tint)?
 }
 
+/// Rasterizes a named built-in icon (searches `mayil` core first, then all 9 packs).
+pub fn render_icon(name: str, size: u32, tint: Option<Rgba>) -> MediaFrame fails { Error } {
+    let .Some(svg_markup) = icon_svg(name) else {
+        fail .BadValue { name: "icon", reason: "unknown icon \"$name\"" }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str(svg_markup)
+    render_svg(b.view_of(), size, size, tint)?
+}
+
+/// Renders a standalone vector icon onto `c` inside `rect` with an optional container badge
+/// and records a semantic node (`role: "icon"`).
+pub fn draw_icon(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    icon_name: str,
+    pack: Option<str>,
+    tint: Option<Rgba>,
+    container: IconContainer,
+) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    let bg_fill = match ctx.brightness {
+        .Dark => Rgba.rgb(24u8, 30u8, 52u8)
+        .Light => Rgba.rgb(236u8, 240u8, 248u8)
+    }
+    let border_col = match ctx.brightness {
+        .Dark => Rgba { r: 255u8, g: 255u8, b: 255u8, a: 48u8 }
+        .Light => Rgba { r: 15u8, g: 23u8, b: 42u8, a: 36u8 }
+    }
+    let pad = match container {
+        .Plain => 0
+        _ => (if rect.w < rect.h { rect.w } else { rect.h }).to_i32() / 5
+    }
+    let min_side = (if rect.w < rect.h { rect.w } else { rect.h }).to_f32()
+    match container {
+        .Plain => {}
+        .Circle => {
+            c.fill_rounded_rect(rect, min_side * 0.5f32, false, bg_fill)
+            c.stroke_rounded_rect(rect, min_side * 0.5f32, false, 1.0f32, border_col)
+        }
+        .Squircle => {
+            c.fill_rounded_rect(rect, min_side * 0.28f32, true, bg_fill)
+            c.stroke_rounded_rect(rect, min_side * 0.28f32, true, 1.0f32, border_col)
+        }
+        .Rounded => {
+            c.fill_rounded_rect(rect, min_side * 0.18f32, false, bg_fill)
+            c.stroke_rounded_rect(rect, min_side * 0.18f32, false, 1.0f32, border_col)
+        }
+        .Glass => {
+            let spec = GlassSpec.from_preset(.Liquid, ctx.brightness, tint ?? ctx.seed)
+            draw_glass_surface(mut c, ctx, rect, min_side * 0.28f32, true, spec, bg_fill)
+        }
+    }
+
+    let inner_w = if rect.w.to_i32() > pad * 2 { (rect.w.to_i32() - pad * 2).to_u32() } else { rect.w }
+    let inner_h = if rect.h.to_i32() > pad * 2 { (rect.h.to_i32() - pad * 2).to_u32() } else { rect.h }
+    let icon_side = if inner_w < inner_h { inner_w } else { inner_h }
+    let resolved_tint: Option<Rgba> = match tint {
+        .Some(t) => .Some(t)
+        .None => .Some(match ctx.brightness { .Dark => WHITE, .Light => Rgba.rgb(18u8, 22u8, 30u8) })
+    }
+    let rendered = match pack {
+        .Some(pk) => try render_icon_pack(pk, icon_name, icon_side, resolved_tint)
+        .None => try render_icon(icon_name, icon_side, resolved_tint)
+    }
+    if rendered is .Ok(frame) {
+        let slot = Rect {
+            x: rect.x + (rect.w.to_i32() - icon_side.to_i32()) / 2
+            y: rect.y + (rect.h.to_i32() - icon_side.to_i32()) / 2
+            w: icon_side
+            h: icon_side
+        }
+        blit_media_fit(mut c, slot, frame)
+    }
+    let pk_label = match pack { .Some(pk) => pk, .None => "auto" }
+    c.record_semantic("icon", icon_name, "pack=$pk_label", rect, ctx.glass_depth)
+}
+
+/// Renders a crisp multi-icon standalone showcase contact sheet PNG `Canvas`.
+pub fn render_icon_sheet(
+    pack: Option<str>,
+    cols: u32,
+    cell_size: u32,
+    max_icons: u32,
+    brightness: Brightness,
+    tint: Option<Rgba>,
+) -> Canvas fails { Error } {
+    let items = icons_filter("", pack, .None)
+    let limit = if max_icons == 0u32 || max_icons.to_u64() > items.len() { items.len() } else { max_icons.to_u64() }
+    if limit == 0 {
+        fail .BadValue { name: "icons", reason: "no matching icons for contact sheet" }
+    }
+    let columns = if cols == 0u32 { 6u32 } else { cols }
+    let cell = if cell_size < 40u32 { 64u32 } else { cell_size }
+    let rows = ((limit + columns.to_u64() - 1) / columns.to_u64()).to_u32()
+    let pad = 20u32
+    let gap = 12u32
+    let header_h = 56u32
+    let label_h = 18u32
+    let card_h = cell + label_h + 10u32
+    let card_w = cell + 28u32
+    let canvas_w = pad * 2u32 + columns * card_w + (columns - 1u32) * gap
+    let canvas_h = header_h + pad + rows * card_h + (rows - 1u32) * gap + pad
+
+    let bg = match brightness {
+        .Dark => Rgba.rgb(11u8, 14u8, 26u8)
+        .Light => Rgba.rgb(246u8, 248u8, 252u8)
+    }
+    let card_bg = match brightness {
+        .Dark => Rgba.rgb(20u8, 26u8, 46u8)
+        .Light => WHITE
+    }
+    let border = match brightness {
+        .Dark => Rgba.rgb(46u8, 56u8, 86u8)
+        .Light => Rgba.rgb(218u8, 224u8, 236u8)
+    }
+    let fg = match brightness {
+        .Dark => Rgba.rgb(238u8, 242u8, 255u8)
+        .Light => Rgba.rgb(15u8, 23u8, 42u8)
+    }
+    let muted = match brightness {
+        .Dark => Rgba.rgb(148u8, 163u8, 184u8)
+        .Light => Rgba.rgb(71u8, 85u8, 105u8)
+    }
+
+    let c = Canvas.new(canvas_w, canvas_h, bg)?
+    let title = match pack {
+        .Some(pk) => "MAYIL ICONS - $pk"
+        .None => "MAYIL STANDALONE ICONS (248 / 9 PACKS)"
+    }
+    c.draw_text(pad.to_i32(), 18, title, 2u32, fg)
+    c.draw_text(pad.to_i32(), 40, "PURE BLOOD SVG  CAP: []  ZERO FFI", 1u32, muted)
+
+    let icon_tint = tint ?? (match brightness { .Dark => Rgba.rgb(45u8, 212u8, 191u8), .Light => Rgba.rgb(13u8, 148u8, 136u8) })
+    let icon_px = if cell > 20u32 { cell - 20u32 } else { cell }
+
+    for i in 0..limit {
+        let col = (i % columns.to_u64()).to_u32()
+        let row = (i / columns.to_u64()).to_u32()
+        let cx = (pad + col * (card_w + gap)).to_i32()
+        let cy = (header_h + row * (card_h + gap)).to_i32()
+        let card = Rect { x: cx, y: cy, w: card_w, h: card_h }
+        c.fill_rounded_rect(card, 12.0f32, true, card_bg)
+        c.stroke_rounded_rect(card, 12.0f32, true, 1.0f32, border)
+
+        let icon = items[i]
+        let frame = render_icon_pack(icon.pack, icon.name, icon_px, .Some(icon_tint))?
+        let slot = Rect {
+            x: cx + ((card_w - icon_px) / 2u32).to_i32()
+            y: cy + 8
+            w: icon_px
+            h: icon_px
+        }
+        blit_media_fit(mut c, slot, frame)
+
+        let short_name = if icon.name.len() > 11 {
+            let b = std.bytes.Bytes.new()
+            b.push_str(icon.name)
+            let v = b.view_of()
+            let cut = std.bytes.Bytes.new()
+            for k in 0..10 { cut.push_byte(v[k]) }
+            cut.to_str() ?? icon.name.clone()
+        } else {
+            icon.name.clone()
+        }
+        let tw = measure_text(short_name, 1u32)
+        let tx = if tw < card_w { cx + ((card_w - tw) / 2u32).to_i32() } else { cx + 4 }
+        c.draw_text(tx, cy + card_h.to_i32() - 14, short_name, 1u32, muted)
+        c.record_semantic("icon", icon.name, "pack=${icon.pack}", card, 0u32)
+    }
+    c
+}
+
 priv fn icon_new_obj() -> std.json.ObjectBuilder {
     std.json.ObjectBuilder { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() }
 }
 
-/// Serializes the built-in icon catalog as valid JSON via `std.json.Value`.
-pub fn icons_to_json() -> str {
-    let icons = builtin_icons()
+/// Serializes any list of `IconDef` items as valid JSON via `std.json.Value`.
+pub fn icons_list_to_json(icons: Vec<IconDef>) -> str {
+    let packs = icon_packs()
+    let packs_arr: Vec<std.json.Value> = []
+    for pk in packs {
+        let po = icon_new_obj()
+        po.push("id", .Str(pk.id.clone()))
+        po.push("name", .Str(pk.name.clone()))
+        po.push("style", .Str(pk.style.clone()))
+        po.push("count", std.json.Value.from_u64(pk.count))
+        po.push("note", .Str(pk.note.clone()))
+        packs_arr.push(po.finish())
+    }
     let arr: Vec<std.json.Value> = []
     for icon in icons {
         let o = icon_new_obj()
         o.push("name", .Str(icon.name.clone()))
+        o.push("pack", .Str(icon.pack.clone()))
         o.push("category", .Str(icon.category.clone()))
         o.push("tags", .Str(icon.tags.clone()))
         o.push("svg", .Str(icon.svg.clone()))
@@ -200,7 +402,14 @@ pub fn icons_to_json() -> str {
     }
     let root = icon_new_obj()
     root.push("count", std.json.Value.from_u64(icons.len()))
+    root.push("pack_count", std.json.Value.from_u64(packs.len()))
     root.push("view_box", .Str("0 0 24 24"))
+    root.push("packs", .List(packs_arr.items))
     root.push("icons", .List(arr.items))
     root.finish().encode()
+}
+
+/// Serializes all 248 icons across all 9 packs as valid JSON via `std.json.Value`.
+pub fn icons_to_json() -> str {
+    icons_list_to_json(all_icons())
 }

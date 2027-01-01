@@ -16,7 +16,9 @@ Usage:
   mayil-demo render-i18n [--surface solid|glass] [--theme light|dark] -o OUT.png
   mayil-demo semantics [OPTIONS]
   mayil-demo catalog [--json] [--layer NAME] [--search QUERY]
-  mayil-demo icons [--json]
+  mayil-demo icons [--json] [--pack PACK] [--category CAT] [--search QUERY]
+  mayil-demo icon NAME [--pack PACK] [--size N] [--tint #HEX] [--container C] [--theme light|dark] [-o OUT.png] [--svg OUT.svg]
+  mayil-demo icon-sheet [--pack PACK] [--cols N] [--size N] [--max N] [--theme light|dark] [--tint #HEX] -o OUT.png
   mayil-demo i18n [--json]
   mayil-demo figma FILE.json [--platform P] [--surface solid|glass] [--theme light|dark] [--fn NAME] [--out-code OUT.blood] [--render OUT.png]
   mayil-demo svg create PRESET [--size N] -o OUT.svg [--render OUT.png]
@@ -27,7 +29,7 @@ Usage:
   mayil-demo svg interactive PRESET [--size N] [--hover X,Y] [--click X,Y] [-o OUT.svg] [--render OUT.png]
 
 Options:
-  --platform material|cupertino|stripe|shadcn|fluent|brutalist
+  --platform material|cupertino|stripe|shadcn|fluent|brutalist|impeccable|hallmark
   --surface solid|glass           surface style (default: glass)
   --theme light|dark              brightness (default: dark)
   --island hidden|minimal|compact|expanded   Dynamic Island state (default: compact)
@@ -58,6 +60,13 @@ Options:
   --recolor FROM,TO               recolor matching RGB across SVG for svg edit
   --hover X,Y                     simulate pointer hover at (X,Y) for svg interactive
   --click X,Y                     simulate pointer click toggle at (X,Y) for svg interactive
+  --pack PACK                     filter icons by pack (mayil|material|cupertino|lucide|heroicons|tabler|phosphor|feather|bootstrap)
+  --category CAT                  filter icons by category
+  --tint #HEX                     standalone icon tint color (e.g. #2dd4bf)
+  --container C                   plain|circle|squircle|rounded|glass (default: squircle)
+  --cols N                        columns for icon-sheet (default: 6)
+  --max N                         max icons for icon-sheet (default: 24)
+  --svg PATH                      write standalone icon SVG to PATH (icon command)
   -o PATH                         output file path
   -h, --help                      show this help
 "#
@@ -101,6 +110,13 @@ priv struct Config {
     priv svg_recolor: Option<str> = .None
     priv svg_hover: Option<str> = .None
     priv svg_click: Option<str> = .None
+    priv icon_pack: Option<str> = .None
+    priv icon_category: Option<str> = .None
+    priv icon_tint: Option<str> = .None
+    priv icon_container: mayil.IconContainer = .Squircle
+    priv icon_cols: u32 = 6u32
+    priv icon_max: u32 = 24u32
+    priv icon_svg_out: Option<str> = .None
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
@@ -150,7 +166,8 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
         return cfg
     }
     if cmd != "render" && cmd != "render-i18n" && cmd != "semantics"
-        && cmd != "catalog" && cmd != "icons" && cmd != "i18n" && cmd != "figma" && cmd != "svg" {
+        && cmd != "catalog" && cmd != "icons" && cmd != "icon" && cmd != "icon-sheet"
+        && cmd != "i18n" && cmd != "figma" && cmd != "svg" {
         fail Failure { message: "unknown command \"$cmd\"; see mayil-demo --help" }
     }
     cfg.command = cmd.clone()
@@ -175,7 +192,8 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
             | "--ai" | "--t-ms" | "--layer" | "--search" | "--fn" | "--out-code"
             | "--render" | "-o" | "--size" | "--fps" | "--t" | "--duration-ms"
             | "--id" | "--fill" | "--stroke" | "--stroke-width" | "--translate"
-            | "--scale" | "--rotate" | "--remove" | "--recolor" | "--hover" | "--click" => {
+            | "--scale" | "--rotate" | "--remove" | "--recolor" | "--hover" | "--click"
+            | "--pack" | "--category" | "--tint" | "--container" | "--cols" | "--max" | "--svg" => {
                 if i >= args.len() { fail Failure { message: "$a requires a value" } }
                 let val = args[i].clone()
                 i += 1
@@ -187,6 +205,8 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
                         "shadcn" => .Shadcn
                         "fluent" => .Fluent
                         "brutalist" => .Brutalist
+                        "impeccable" => .Impeccable
+                        "hallmark" => .Hallmark
                         _ => fail Failure { message: "unknown platform \"$val\"" }
                     }
                     "--surface" => cfg.surface = match val {
@@ -260,6 +280,26 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
                     "--recolor" => cfg.svg_recolor = .Some(val)
                     "--hover" => cfg.svg_hover = .Some(val)
                     "--click" => cfg.svg_click = .Some(val)
+                    "--pack" => cfg.icon_pack = .Some(val)
+                    "--category" => cfg.icon_category = .Some(val)
+                    "--tint" => cfg.icon_tint = .Some(val)
+                    "--container" => cfg.icon_container = match val {
+                        "plain" => .Plain
+                        "circle" => .Circle
+                        "squircle" => .Squircle
+                        "rounded" => .Rounded
+                        "glass" => .Glass
+                        _ => fail Failure { message: "unknown container \"$val\" (expected plain|circle|squircle|rounded|glass)" }
+                    }
+                    "--cols" => {
+                        let cv = std.num.parse_u64(val) catch { _ => fail Failure { message: "--cols expects an integer, got \"$val\"" } }
+                        cfg.icon_cols = cv.to_u32()
+                    }
+                    "--max" => {
+                        let mv = std.num.parse_u64(val) catch { _ => fail Failure { message: "--max expects an integer, got \"$val\"" } }
+                        cfg.icon_max = mv.to_u32()
+                    }
+                    "--svg" => cfg.icon_svg_out = .Some(val)
                     "--layer" => cfg.layer = .Some(val)
                     "--search" => cfg.search = val
                     "--fn" => cfg.fn_name = val
@@ -269,7 +309,7 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
                 }
             }
             _ => {
-                if (cfg.command == "figma" || cfg.command == "svg") && !a.starts_with("-") {
+                if (cfg.command == "figma" || cfg.command == "svg" || cfg.command == "icon") && !a.starts_with("-") {
                     if cfg.input is .None {
                         cfg.input = .Some(a.clone())
                     } else if cfg.command == "svg" && cfg.input2 is .None {
@@ -334,6 +374,14 @@ priv fn make_wallpaper(mut c: mayil.Canvas, platform: mayil.Platform, brightness
                 gy += 28
             }
         }
+        .Impeccable => {
+            let pal = mayil.ImpeccablePalette.for_brightness(brightness, false)
+            c.fill_rect(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, pal.ground)
+        }
+        .Hallmark => {
+            let pal = mayil.HallmarkPalette.for_brightness(brightness, false)
+            c.fill_rect(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, pal.paper)
+        }
         _ => {
             let (bg_top, bg_bot) = match brightness {
                 .Dark => (mayil.Rgba.rgb(18u8, 14u8, 42u8), mayil.Rgba.rgb(10u8, 48u8, 68u8))
@@ -371,6 +419,8 @@ priv fn platform_headline(p: mayil.Platform) -> (str, str) {
         .Shadcn => ("SHADCN UI", "MONOCHROME ZINC TOKENS")
         .Fluent => ("FLUENT 2", "WINDOWS 11 ACRYLIC")
         .Brutalist => ("BRUTAL UI", "BOLD BORDERS + OFFSET")
+        .Impeccable => ("IMPECCABLE", "EDITORIAL AMBER + ORANGE")
+        .Hallmark => ("HALLMARK", "ARCHIVAL PAPER + RULES")
     }
 }
 
@@ -414,13 +464,68 @@ priv fn build_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
         ]
         bottom_progress: .Some(0.68f32)
     }
-    let morph_t = mayil.island_morph_progress(.Compact, cfg.island_state, cfg.clock_ms, cfg.reduce_motion)
-    mayil.draw_dynamic_island(mut c, ctx, PHONE_W, cutout, cfg.island_surface, cfg.island_state, morph_t, activity)
+    if cfg.island_state != .Hidden {
+        let morph_t = mayil.island_morph_progress(.Compact, cfg.island_state, cfg.clock_ms, cfg.reduce_motion)
+        mayil.draw_dynamic_island(mut c, ctx, PHONE_W, cutout, cfg.island_surface, cfg.island_state, morph_t, activity)
+    }
 
     let (title, subtitle) = platform_headline(cfg.platform)
     let card_y = if cfg.island_state == .Expanded { 224 } else { 92 }
 
-    if cfg.platform == .Stripe {
+    if cfg.platform == .Impeccable {
+        mayil.draw_impeccable_editorial_band(
+            mut c,
+            ctx,
+            mayil.Rect { x: 20, y: 36, w: 350u32, h: 126u32 },
+            "DESIGNED, NOT",
+            "GENERATED - ZERO BLUR OR GRADIENTS",
+            "EXPLORE SYSTEM",
+        )
+        let inner_ctx = mayil.draw_adaptive_card(
+            mut c, ctx,
+            mayil.Rect { x: 20, y: 184, w: 350u32, h: 146u32 },
+            title, subtitle,
+        )
+        mayil.draw_impeccable_button(mut c, inner_ctx, mayil.Rect { x: 36, y: 266, w: 152u32, h: 40u32 }, "PUBLISH", .Primary)
+        mayil.draw_impeccable_button(mut c, inner_ctx, mayil.Rect { x: 202, y: 266, w: 152u32, h: 40u32 }, "CRITIQUE", .Outline)
+        mayil.draw_adaptive_text_field(mut c, ctx, mayil.Rect { x: 20, y: 354, w: 350u32, h: 48u32 }, "DIRECTION", "EDITORIAL POSTER", true)
+        mayil.draw_adaptive_switch(mut c, ctx, mayil.Rect { x: 20, y: 422, w: 350u32, h: 36u32 }, true, "STRICT CONTRAST")
+        mayil.draw_adaptive_slider(mut c, ctx, mayil.Rect { x: 20, y: 472, w: 350u32, h: 36u32 }, 0.84f32, "RHYTHM")
+        mayil.draw_impeccable_button(mut c, ctx, mayil.Rect { x: 20, y: 530, w: 168u32, h: 38u32 }, "AUDIT", .Editorial)
+        mayil.draw_impeccable_button(mut c, ctx, mayil.Rect { x: 202, y: 530, w: 168u32, h: 38u32 }, "TOKENS", .Quiet)
+        mayil.draw_icon(mut c, ctx, mayil.Rect { x: 20, y: 598, w: 56u32, h: 56u32 }, "auto_awesome", .Some("material"), .Some(mayil.Rgba.rgb(197u8, 82u8, 33u8)), .Rounded)
+        mayil.draw_icon(mut c, ctx, mayil.Rect { x: 92, y: 598, w: 56u32, h: 56u32 }, "palette", .Some("tabler"), .Some(mayil.Rgba.rgb(184u8, 116u8, 0u8)), .Rounded)
+        mayil.draw_icon(mut c, ctx, mayil.Rect { x: 164, y: 598, w: 56u32, h: 56u32 }, "bezier-curve", .Some("phosphor"), .Some(mayil.Rgba.rgb(17u8, 24u8, 39u8)), .Rounded)
+    } else if cfg.platform == .Hallmark {
+        mayil.draw_hallmark_specimen(
+            mut c,
+            ctx,
+            mayil.Rect { x: 20, y: 36, w: 350u32, h: 176u32 },
+            .Coral,
+            "HALLMARK V2.0",
+            "248 ICONS",
+            [
+                ("PACKS", "9"),
+                ("SYSTEMS", "8"),
+                ("RULES", "TWO WEIGHTS"),
+                ("BLUR", "NONE"),
+            ],
+        )
+        let inner_ctx = mayil.draw_adaptive_card(
+            mut c, ctx,
+            mayil.Rect { x: 20, y: 234, w: 350u32, h: 128u32 },
+            title, subtitle,
+        )
+        mayil.draw_hallmark_button(mut c, inner_ctx, mayil.Rect { x: 36, y: 304, w: 152u32, h: 38u32 }, "LOCK SYSTEM", .Primary)
+        mayil.draw_hallmark_button(mut c, inner_ctx, mayil.Rect { x: 202, y: 304, w: 152u32, h: 38u32 }, "SPECIMEN", .Secondary)
+        mayil.draw_adaptive_text_field(mut c, ctx, mayil.Rect { x: 20, y: 386, w: 350u32, h: 48u32 }, "THEME", "CORAL / ALMANAC", true)
+        mayil.draw_adaptive_switch(mut c, ctx, mayil.Rect { x: 20, y: 454, w: 350u32, h: 36u32 }, true, "RULED FLOOR")
+        mayil.draw_adaptive_slider(mut c, ctx, mayil.Rect { x: 20, y: 504, w: 350u32, h: 36u32 }, 0.65f32, "MEASURE")
+        mayil.draw_hallmark_button(mut c, ctx, mayil.Rect { x: 20, y: 560, w: 180u32, h: 34u32 }, "READ ARCHIVE", .Link)
+        mayil.draw_icon(mut c, ctx, mayil.Rect { x: 20, y: 616, w: 52u32, h: 52u32 }, "feather", .Some("feather"), .Some(mayil.Rgba.rgb(201u8, 59u8, 43u8)), .Plain)
+        mayil.draw_icon(mut c, ctx, mayil.Rect { x: 88, y: 616, w: 52u32, h: 52u32 }, "sparkles", .Some("cupertino"), .Some(mayil.Rgba.rgb(18u8, 22u8, 30u8)), .Plain)
+        mayil.draw_icon(mut c, ctx, mayil.Rect { x: 156, y: 616, w: 52u32, h: 52u32 }, "layers", .Some("lucide"), .Some(mayil.Rgba.rgb(18u8, 22u8, 30u8)), .Plain)
+    } else if cfg.platform == .Stripe {
         mayil.draw_stripe_metric_card(
             mut c,
             ctx,
@@ -746,14 +851,85 @@ priv fn execute(cfg: Config) -> str needs { std.sys.Fs } fails { Failure } {
     }
 
     if cfg.command == "icons" {
+        let items = mayil.icons_filter(cfg.search, cfg.icon_pack, cfg.icon_category)
         if cfg.json {
-            return "${mayil.icons_to_json()}\n"
+            return "${mayil.icons_list_to_json(items)}\n"
         }
         let out = std.bytes.Bytes.new()
-        for icon in mayil.builtin_icons() {
-            out.push_str("${icon.name} (${icon.category}) — ${icon.tags}\n")
+        for icon in items {
+            out.push_str("[${icon.pack}] ${icon.name} (${icon.category}) — ${icon.tags}\n")
         }
         return out.to_str() ?? ""
+    }
+
+    if cfg.command == "icon" {
+        let .Some(name) = cfg.input else {
+            fail Failure { message: "icon requires a NAME" }
+        }
+        let size = if cfg.svg_size == 0u32 { 160u32 } else { cfg.svg_size }
+        let tint_opt: Option<mayil.Rgba> = match cfg.icon_tint {
+            .Some(hex) => .Some(mayil.Rgba.parse(hex) catch { e => fail Failure { message: e.message() } })
+            .None => .None
+        }
+        let summary = std.bytes.Bytes.new()
+        if cfg.icon_svg_out is .Some(svg_path) {
+            let markup_opt = match cfg.icon_pack {
+                .Some(pk) => mayil.icon_svg_in_pack(pk, name)
+                .None => mayil.icon_svg(name)
+            }
+            let .Some(markup) = markup_opt else {
+                fail Failure { message: "unknown icon \"$name\"" }
+            }
+            std.sys.Fs.write_atomic(svg_path, markup) catch {
+                e => fail Failure { message: "$svg_path: write failed ($e)" }
+            }
+            summary.push_str("wrote $svg_path (${markup.len()} bytes)\n")
+        }
+        if cfg.output is .Some(png_path) {
+            let bg = match cfg.brightness {
+                .Dark => mayil.Rgba.rgb(11u8, 14u8, 26u8)
+                .Light => mayil.Rgba.rgb(246u8, 248u8, 252u8)
+            }
+            let ctx = make_context(cfg)
+            let c = mayil.Canvas.new(size, size, bg) catch { e => fail Failure { message: e.message() } }
+            let pad = (size / 10u32).to_i32()
+            let slot = mayil.Rect { x: pad, y: pad, w: size - (pad * 2).to_u32(), h: size - (pad * 2).to_u32() }
+            mayil.draw_icon(mut c, ctx, slot, name, cfg.icon_pack, tint_opt, cfg.icon_container)
+            let png = c.encode_png() catch { e => fail Failure { message: e.message() } }
+            std.sys.Fs.write_atomic(png_path, png.view_of()) catch {
+                e => fail Failure { message: "$png_path: write failed ($e)" }
+            }
+            summary.push_str("wrote $png_path (${size}x${size}, ${png.len()} bytes)\n")
+        } else if cfg.icon_svg_out is .None {
+            let markup_opt = match cfg.icon_pack {
+                .Some(pk) => mayil.icon_svg_in_pack(pk, name)
+                .None => mayil.icon_svg(name)
+            }
+            let .Some(markup) = markup_opt else {
+                fail Failure { message: "unknown icon \"$name\"" }
+            }
+            summary.push_str("${markup}\n")
+        }
+        return summary.to_str() ?? ""
+    }
+
+    if cfg.command == "icon-sheet" {
+        let .Some(out_path) = cfg.output else {
+            fail Failure { message: "icon-sheet requires -o OUT.png" }
+        }
+        let cell = if cfg.svg_size == 0u32 { 64u32 } else { cfg.svg_size }
+        let tint_opt: Option<mayil.Rgba> = match cfg.icon_tint {
+            .Some(hex) => .Some(mayil.Rgba.parse(hex) catch { e => fail Failure { message: e.message() } })
+            .None => .None
+        }
+        let sheet = mayil.render_icon_sheet(cfg.icon_pack, cfg.icon_cols, cell, cfg.icon_max, cfg.brightness, tint_opt) catch {
+            e => fail Failure { message: e.message() }
+        }
+        let png = sheet.encode_png() catch { e => fail Failure { message: e.message() } }
+        std.sys.Fs.write_atomic(out_path, png.view_of()) catch {
+            e => fail Failure { message: "$out_path: write failed ($e)" }
+        }
+        return "wrote $out_path (${sheet.width}x${sheet.height}, ${png.len()} bytes, ${sheet.semantics.len()} icons)\n"
     }
 
     if cfg.command == "i18n" {

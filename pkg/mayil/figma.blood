@@ -428,6 +428,8 @@ priv fn platform_expr(p: Platform) -> str {
         .Shadcn => "mayil.Platform.Shadcn"
         .Fluent => "mayil.Platform.Fluent"
         .Brutalist => "mayil.Platform.Brutalist"
+        .Impeccable => "mayil.Platform.Impeccable"
+        .Hallmark => "mayil.Platform.Hallmark"
     }
 }
 

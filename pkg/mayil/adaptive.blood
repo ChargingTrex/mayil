@@ -1,5 +1,5 @@
 /// Adaptive widget dispatch selecting Material 3, Cupertino, Stripe, Shadcn, Fluent 2,
-/// or Neo-Brutalist from `ctx.platform`.
+/// Neo-Brutalist, Impeccable, or Hallmark from `ctx.platform`.
 namespace mayil
 
 /// Draws a primary or secondary button matching `ctx.platform`.
@@ -29,6 +29,14 @@ pub fn draw_adaptive_button(mut c: Canvas, ctx: MayilContext, rect: Rect, label:
             let kind = if primary { BrutalistButtonKind.Primary } else { BrutalistButtonKind.Secondary }
             draw_brutalist_button(mut c, ctx, rect, label, kind)
         }
+        .Impeccable => {
+            let kind = if primary { ImpeccableButtonKind.Primary } else { ImpeccableButtonKind.Outline }
+            draw_impeccable_button(mut c, ctx, rect, label, kind)
+        }
+        .Hallmark => {
+            let kind = if primary { HallmarkButtonKind.Primary } else { HallmarkButtonKind.Secondary }
+            draw_hallmark_button(mut c, ctx, rect, label, kind)
+        }
     }
 }
 
@@ -47,6 +55,8 @@ pub fn draw_adaptive_card(
         .Shadcn => draw_shadcn_card(mut c, ctx, rect, title, subtitle)
         .Fluent => draw_fluent_card(mut c, ctx, rect, title, subtitle)
         .Brutalist => draw_brutalist_card(mut c, ctx, rect, title, subtitle)
+        .Impeccable => draw_impeccable_card(mut c, ctx, rect, title, subtitle)
+        .Hallmark => draw_hallmark_card(mut c, ctx, rect, title, subtitle)
     }
 }
 
@@ -59,6 +69,8 @@ pub fn draw_adaptive_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bo
         .Shadcn => draw_shadcn_switch(mut c, ctx, rect, on, label)
         .Fluent => draw_fluent_switch(mut c, ctx, rect, on, label)
         .Brutalist => draw_brutalist_switch(mut c, ctx, rect, on, label)
+        .Impeccable => draw_impeccable_switch(mut c, ctx, rect, on, label)
+        .Hallmark => draw_hallmark_switch(mut c, ctx, rect, on, label)
     }
 }
 
@@ -71,6 +83,8 @@ pub fn draw_adaptive_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value:
         .Shadcn => draw_shadcn_slider(mut c, ctx, rect, value, label)
         .Fluent => draw_fluent_slider(mut c, ctx, rect, value, label)
         .Brutalist => draw_brutalist_slider(mut c, ctx, rect, value, label)
+        .Impeccable => draw_impeccable_slider(mut c, ctx, rect, value, label)
+        .Hallmark => draw_hallmark_slider(mut c, ctx, rect, value, label)
     }
 }
 
@@ -90,6 +104,8 @@ pub fn draw_adaptive_text_field(
         .Shadcn => draw_shadcn_text_field(mut c, ctx, rect, label, value, focused)
         .Fluent => draw_fluent_text_field(mut c, ctx, rect, label, value, focused)
         .Brutalist => draw_brutalist_text_field(mut c, ctx, rect, label, value, focused)
+        .Impeccable => draw_impeccable_text_field(mut c, ctx, rect, label, value, focused)
+        .Hallmark => draw_hallmark_text_field(mut c, ctx, rect, label, value, focused)
     }
 }
 
@@ -115,5 +131,7 @@ pub fn draw_adaptive_nav_bar(
         .Shadcn => draw_shadcn_nav_bar(mut c, ctx, rect, items, active)
         .Fluent => draw_fluent_nav_bar(mut c, ctx, rect, items, active)
         .Brutalist => draw_brutalist_nav_bar(mut c, ctx, rect, items, active)
+        .Impeccable => draw_impeccable_nav_bar(mut c, ctx, rect, items, active)
+        .Hallmark => draw_hallmark_nav_bar(mut c, ctx, rect, items, active)
     }
 }

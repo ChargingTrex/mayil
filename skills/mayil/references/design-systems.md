@@ -26,3 +26,17 @@ Sharp corners, bold `2.5px` high-contrast borders, solid `+4,+4` offset drop sha
 - `BrutalistPalette.for_brightness(brightness, high_contrast)`
 - `draw_brutalist_button(..., kind: .Primary | .Secondary)`
 - `draw_brutalist_card`, `draw_brutalist_switch`, `draw_brutalist_slider`, `draw_brutalist_text_field`, `draw_brutalist_nav_bar`
+
+## 5. Impeccable (`Platform.Impeccable`)
+Inspired by Paul Bakaus's `impeccable.style`: anti-"AI slop" warm parchment (`#FAF7F2`), Amber (`#B87400`), and Burnt Orange (`#C55221`) editorial poster blocks. Never uses purple gradients, blur glass, or hard offset shadows.
+- `ImpeccablePalette.for_brightness(brightness, high_contrast)`
+- `draw_impeccable_editorial_band(mut c, ctx, rect, title, statement, cta_label)`
+- `draw_impeccable_button(..., kind: .Primary | .Editorial | .Outline | .Quiet)`
+- `draw_impeccable_card`, `draw_impeccable_switch`, `draw_impeccable_slider`, `draw_impeccable_text_field`, `draw_impeccable_nav_bar`
+
+## 6. Hallmark (`Platform.Hallmark`)
+Inspired by Together AI's Hallmark v2.0.0 Floor: archival paper stock (`Coral`, `Almanac`, `Atelier`), two rule weights (`2px` heavy + `1px` hairline), one chromatic signal color, zero shadows, zero nested cards.
+- `HallmarkPalette.for_theme(theme, brightness, high_contrast)` / `HallmarkPalette.for_brightness(...)`
+- `draw_hallmark_specimen(mut c, ctx, rect, theme, heading, figure, rows)`
+- `draw_hallmark_button(..., kind: .Primary | .Secondary | .Link)`
+- `draw_hallmark_card`, `draw_hallmark_switch`, `draw_hallmark_slider`, `draw_hallmark_text_field`, `draw_hallmark_nav_bar`
