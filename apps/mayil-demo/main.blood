@@ -1,5 +1,6 @@
 /// `mayil-demo`: headless phone renderer, semantic-tree dumper, AI catalog CLI,
-/// SVG icon gallery exporter, i18n showcase, and Figma-to-Blood codegen/renderer.
+/// SVG icon gallery exporter, i18n showcase, Figma-to-Blood codegen/renderer,
+/// and pure-Blood SVG Studio + animated GIF89a exporter.
 namespace mayil_demo
 
 priv const PHONE_W: u32 = 390u32
@@ -8,7 +9,7 @@ priv const MAX_JSON_BYTES: u64 = 16_000_000
 
 priv const SAMPLE_SVG: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#ffffff\"/><path d=\"M8 12.5 L11 15.5 L16.5 9\" stroke=\"#000000\" stroke-width=\"2.2\" fill=\"none\" stroke-linecap=\"round\"/></svg>"
 
-priv const HELP: str = r#"mayil-demo — headless renderer, catalog & Figma-to-Blood CLI for `mayil`.
+priv const HELP: str = r#"mayil-demo — headless renderer, catalog, Figma-to-Blood & SVG Studio CLI for `mayil`.
 
 Usage:
   mayil-demo render [OPTIONS] -o OUT.png
@@ -17,10 +18,16 @@ Usage:
   mayil-demo catalog [--json] [--layer NAME] [--search QUERY]
   mayil-demo icons [--json]
   mayil-demo i18n [--json]
-  mayil-demo figma FILE.json [--platform material|cupertino] [--surface solid|glass] [--theme light|dark] [--fn NAME] [--out-code OUT.blood] [--render OUT.png]
+  mayil-demo figma FILE.json [--platform P] [--surface solid|glass] [--theme light|dark] [--fn NAME] [--out-code OUT.blood] [--render OUT.png]
+  mayil-demo svg create PRESET [--size N] -o OUT.svg [--render OUT.png]
+  mayil-demo svg edit IN.svg [--id ID] [--fill HEX] [--stroke HEX] [--stroke-width N] [--translate X,Y] [--scale SX,SY] [--rotate DEG] [--remove ID] [--recolor FROM,TO] -o OUT.svg [--render OUT.png]
+  mayil-demo svg morph PRESET [--t 0.5] [--size N] [-o OUT.svg] [--render OUT.png]
+  mayil-demo svg gif PRESET [--size N] [--fps N] -o OUT.gif
+  mayil-demo svg gif-files A.svg B.svg [--size N] [--fps N] [--duration-ms N] -o OUT.gif
+  mayil-demo svg interactive PRESET [--size N] [--hover X,Y] [--click X,Y] [-o OUT.svg] [--render OUT.png]
 
 Options:
-  --platform material|cupertino   design language (default: material)
+  --platform material|cupertino|stripe|shadcn|fluent|brutalist
   --surface solid|glass           surface style (default: glass)
   --theme light|dark              brightness (default: dark)
   --island hidden|minimal|compact|expanded   Dynamic Island state (default: compact)
@@ -31,12 +38,27 @@ Options:
   --reduce-motion                 freeze animations & AI indicators on poster frame
   --high-contrast                 enable high-contrast palettes & borders
   --json                          emit machine-readable JSON (catalog/icons/i18n)
-  --layer NAME                    filter catalog by layer (material/cupertino/glass/island/media/i18n/figma)
+  --layer NAME                    filter catalog by layer
   --search QUERY                  case-insensitive search query (catalog)
-  --fn NAME                       generated Blood function name (figma, default: render_figma_screen)
+  --fn NAME                       generated Blood function name (figma)
   --out-code PATH                 write generated Blood code to PATH (figma)
-  --render PATH                   render parsed Figma JSON straight to PNG (figma)
-  -o PATH                         output PNG path (render/render-i18n)
+  --render PATH                   render parsed Figma or SVG straight to PNG
+  --size N                        SVG / GIF square size in pixels (default: 160)
+  --fps N                         GIF frame rate (default: 15)
+  --t F                           morph factor 0.0..=1.0 (default: 0.5)
+  --duration-ms N                 morph duration for gif-files (default: 800)
+  --id ID                         target element ID for svg edit
+  --fill HEX                      new fill color (#rrggbb or none) for svg edit
+  --stroke HEX                    new stroke color (#rrggbb or none) for svg edit
+  --stroke-width F                new stroke width for svg edit
+  --translate X,Y                 translate element by (X,Y) for svg edit
+  --scale SX,SY                   scale element by (SX,SY) for svg edit
+  --rotate DEG                    rotate element around center by DEG for svg edit
+  --remove ID                     remove element ID for svg edit
+  --recolor FROM,TO               recolor matching RGB across SVG for svg edit
+  --hover X,Y                     simulate pointer hover at (X,Y) for svg interactive
+  --click X,Y                     simulate pointer click toggle at (X,Y) for svg interactive
+  -o PATH                         output file path
   -h, --help                      show this help
 "#
 
@@ -44,6 +66,7 @@ pub struct Failure { pub message: str }
 
 priv struct Config {
     priv command: str = "help"
+    priv svg_action: str = ""
     priv platform: mayil.Platform = .Material
     priv surface: mayil.SurfaceStyle = .Glass
     priv brightness: mayil.Brightness = .Dark
@@ -59,9 +82,25 @@ priv struct Config {
     priv search: str = ""
     priv fn_name: str = "render_figma_screen"
     priv input: Option<str> = .None
+    priv input2: Option<str> = .None
     priv out_code: Option<str> = .None
     priv render_out: Option<str> = .None
     priv output: Option<str> = .None
+    priv svg_size: u32 = 160u32
+    priv svg_fps: u32 = 15u32
+    priv svg_t: f32 = 0.5f32
+    priv svg_duration_ms: u32 = 800u32
+    priv svg_id: Option<str> = .None
+    priv svg_fill: Option<str> = .None
+    priv svg_stroke: Option<str> = .None
+    priv svg_stroke_width: Option<f32> = .None
+    priv svg_translate: Option<str> = .None
+    priv svg_scale: Option<str> = .None
+    priv svg_rotate: Option<f32> = .None
+    priv svg_remove: Option<str> = .None
+    priv svg_recolor: Option<str> = .None
+    priv svg_hover: Option<str> = .None
+    priv svg_click: Option<str> = .None
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
@@ -92,6 +131,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     }
 }
 
+priv fn parse_pair_f32(raw: str, flag_name: str) -> (f32, f32) fails { Failure } {
+    let parts = raw.split(",")
+    if parts.len() != 2 {
+        fail Failure { message: "$flag_name expects X,Y pair, got \"$raw\"" }
+    }
+    let a = std.num.parse_f64(parts[0].trim()) catch { _ => fail Failure { message: "$flag_name invalid number \"${parts[0]}\"" } }
+    let b = std.num.parse_f64(parts[1].trim()) catch { _ => fail Failure { message: "$flag_name invalid number \"${parts[1]}\"" } }
+    (a.to_f32(), b.to_f32())
+}
+
 priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
     let cfg = Config {}
     if args.len() == 0 { return cfg }
@@ -101,11 +150,18 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
         return cfg
     }
     if cmd != "render" && cmd != "render-i18n" && cmd != "semantics"
-        && cmd != "catalog" && cmd != "icons" && cmd != "i18n" && cmd != "figma" {
+        && cmd != "catalog" && cmd != "icons" && cmd != "i18n" && cmd != "figma" && cmd != "svg" {
         fail Failure { message: "unknown command \"$cmd\"; see mayil-demo --help" }
     }
     cfg.command = cmd.clone()
     let i: u64 = 1
+    if cmd == "svg" {
+        if i >= args.len() {
+            fail Failure { message: "svg requires an action (create|edit|morph|gif|gif-files|interactive)" }
+        }
+        cfg.svg_action = args[i].clone()
+        i += 1
+    }
     while i < args.len() {
         let a = args[i]
         i += 1
@@ -117,7 +173,9 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
             "--json" => cfg.json = true
             "--platform" | "--surface" | "--theme" | "--island" | "--island-style"
             | "--ai" | "--t-ms" | "--layer" | "--search" | "--fn" | "--out-code"
-            | "--render" | "-o" => {
+            | "--render" | "-o" | "--size" | "--fps" | "--t" | "--duration-ms"
+            | "--id" | "--fill" | "--stroke" | "--stroke-width" | "--translate"
+            | "--scale" | "--rotate" | "--remove" | "--recolor" | "--hover" | "--click" => {
                 if i >= args.len() { fail Failure { message: "$a requires a value" } }
                 let val = args[i].clone()
                 i += 1
@@ -125,6 +183,10 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
                     "--platform" => cfg.platform = match val {
                         "material" => .Material
                         "cupertino" => .Cupertino
+                        "stripe" => .Stripe
+                        "shadcn" => .Shadcn
+                        "fluent" => .Fluent
+                        "brutalist" => .Brutalist
                         _ => fail Failure { message: "unknown platform \"$val\"" }
                     }
                     "--surface" => cfg.surface = match val {
@@ -165,6 +227,39 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
                             _ => fail Failure { message: "--t-ms expects an integer, got \"$val\"" }
                         }
                     }
+                    "--size" => {
+                        let s = std.num.parse_u64(val) catch { _ => fail Failure { message: "--size expects an integer, got \"$val\"" } }
+                        cfg.svg_size = s.to_u32()
+                    }
+                    "--fps" => {
+                        let f = std.num.parse_u64(val) catch { _ => fail Failure { message: "--fps expects an integer, got \"$val\"" } }
+                        cfg.svg_fps = f.to_u32()
+                    }
+                    "--t" => {
+                        let tf = std.num.parse_f64(val) catch { _ => fail Failure { message: "--t expects a float, got \"$val\"" } }
+                        cfg.svg_t = tf.to_f32()
+                    }
+                    "--duration-ms" => {
+                        let d = std.num.parse_u64(val) catch { _ => fail Failure { message: "--duration-ms expects an integer, got \"$val\"" } }
+                        cfg.svg_duration_ms = d.to_u32()
+                    }
+                    "--stroke-width" => {
+                        let sw = std.num.parse_f64(val) catch { _ => fail Failure { message: "--stroke-width expects a float, got \"$val\"" } }
+                        cfg.svg_stroke_width = .Some(sw.to_f32())
+                    }
+                    "--rotate" => {
+                        let deg = std.num.parse_f64(val) catch { _ => fail Failure { message: "--rotate expects degrees, got \"$val\"" } }
+                        cfg.svg_rotate = .Some(deg.to_f32())
+                    }
+                    "--id" => cfg.svg_id = .Some(val)
+                    "--fill" => cfg.svg_fill = .Some(val)
+                    "--stroke" => cfg.svg_stroke = .Some(val)
+                    "--translate" => cfg.svg_translate = .Some(val)
+                    "--scale" => cfg.svg_scale = .Some(val)
+                    "--remove" => cfg.svg_remove = .Some(val)
+                    "--recolor" => cfg.svg_recolor = .Some(val)
+                    "--hover" => cfg.svg_hover = .Some(val)
+                    "--click" => cfg.svg_click = .Some(val)
                     "--layer" => cfg.layer = .Some(val)
                     "--search" => cfg.search = val
                     "--fn" => cfg.fn_name = val
@@ -174,8 +269,14 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
                 }
             }
             _ => {
-                if cfg.command == "figma" && cfg.input is .None && !a.starts_with("-") {
-                    cfg.input = .Some(a.clone())
+                if (cfg.command == "figma" || cfg.command == "svg") && !a.starts_with("-") {
+                    if cfg.input is .None {
+                        cfg.input = .Some(a.clone())
+                    } else if cfg.command == "svg" && cfg.input2 is .None {
+                        cfg.input2 = .Some(a.clone())
+                    } else {
+                        fail Failure { message: "unexpected positional argument \"$a\"" }
+                    }
                 } else {
                     fail Failure { message: "unknown option \"$a\"; see mayil-demo --help" }
                 }
@@ -185,15 +286,65 @@ priv fn parse_args(args: Vec<str>) -> Config fails { Failure } {
     cfg
 }
 
-priv fn make_wallpaper(mut c: mayil.Canvas, brightness: mayil.Brightness) {
-    let (bg_top, bg_bot) = match brightness {
-        .Dark => (mayil.Rgba.rgb(18u8, 14u8, 42u8), mayil.Rgba.rgb(10u8, 48u8, 68u8))
-        .Light => (mayil.Rgba.rgb(225u8, 232u8, 255u8), mayil.Rgba.rgb(252u8, 228u8, 236u8))
+priv fn make_wallpaper(mut c: mayil.Canvas, platform: mayil.Platform, brightness: mayil.Brightness) {
+    match platform {
+        .Stripe => {
+            let (top, bot) = match brightness {
+                .Light => (mayil.Rgba.rgb(246u8, 249u8, 252u8), mayil.Rgba.rgb(232u8, 238u8, 248u8))
+                .Dark => (mayil.Rgba.rgb(11u8, 18u8, 32u8), mayil.Rgba.rgb(19u8, 28u8, 48u8))
+            }
+            c.fill_gradient_v(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, top, bot)
+            c.fill_circle(340.0f32, 130.0f32, 150.0f32, mayil.Rgba { r: 99u8, g: 91u8, b: 255u8, a: 42u8 })
+            c.fill_circle(60.0f32, 690.0f32, 140.0f32, mayil.Rgba { r: 0u8, g: 212u8, b: 170u8, a: 36u8 })
+        }
+        .Shadcn => {
+            let bg = match brightness {
+                .Light => mayil.Rgba.rgb(250u8, 250u8, 250u8)
+                .Dark => mayil.Rgba.rgb(9u8, 9u8, 11u8)
+            }
+            c.fill_rect(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, bg)
+        }
+        .Fluent => {
+            let (top, bot) = match brightness {
+                .Light => (mayil.Rgba.rgb(232u8, 240u8, 252u8), mayil.Rgba.rgb(246u8, 242u8, 250u8))
+                .Dark => (mayil.Rgba.rgb(18u8, 30u8, 48u8), mayil.Rgba.rgb(34u8, 28u8, 46u8))
+            }
+            c.fill_gradient_v(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, top, bot)
+            c.fill_circle(90.0f32, 260.0f32, 160.0f32, mayil.Rgba { r: 0u8, g: 120u8, b: 212u8, a: 68u8 })
+            c.fill_circle(310.0f32, 540.0f32, 140.0f32, mayil.Rgba { r: 76u8, g: 194u8, b: 255u8, a: 48u8 })
+        }
+        .Brutalist => {
+            let bg = match brightness {
+                .Light => mayil.Rgba.rgb(255u8, 250u8, 235u8)
+                .Dark => mayil.Rgba.rgb(12u8, 12u8, 16u8)
+            }
+            c.fill_rect(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, bg)
+            // Subtle dot grid backdrop for Neo-Brutalist poster energy.
+            let dot = match brightness {
+                .Light => mayil.Rgba { r: 0u8, g: 0u8, b: 0u8, a: 28u8 }
+                .Dark => mayil.Rgba { r: 250u8, g: 250u8, b: 245u8, a: 28u8 }
+            }
+            let gy = 24
+            while gy < PHONE_H.to_i32() {
+                let gx = 20
+                while gx < PHONE_W.to_i32() {
+                    c.fill_rect(mayil.Rect { x: gx, y: gy, w: 2u32, h: 2u32 }, dot)
+                    gx += 28
+                }
+                gy += 28
+            }
+        }
+        _ => {
+            let (bg_top, bg_bot) = match brightness {
+                .Dark => (mayil.Rgba.rgb(18u8, 14u8, 42u8), mayil.Rgba.rgb(10u8, 48u8, 68u8))
+                .Light => (mayil.Rgba.rgb(225u8, 232u8, 255u8), mayil.Rgba.rgb(252u8, 228u8, 236u8))
+            }
+            c.fill_gradient_v(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, bg_top, bg_bot)
+            c.fill_circle(90.0f32, 220.0f32, 130.0f32, mayil.Rgba { r: 120u8, g: 82u8, b: 255u8, a: 110u8 })
+            c.fill_circle(320.0f32, 470.0f32, 150.0f32, mayil.Rgba { r: 24u8, g: 196u8, b: 214u8, a: 96u8 })
+            c.fill_circle(160.0f32, 700.0f32, 110.0f32, mayil.Rgba { r: 255u8, g: 92u8, b: 148u8, a: 84u8 })
+        }
     }
-    c.fill_gradient_v(mayil.Rect { x: 0, y: 0, w: PHONE_W, h: PHONE_H }, bg_top, bg_bot)
-    c.fill_circle(90.0f32, 220.0f32, 130.0f32, mayil.Rgba { r: 120u8, g: 82u8, b: 255u8, a: 110u8 })
-    c.fill_circle(320.0f32, 470.0f32, 150.0f32, mayil.Rgba { r: 24u8, g: 196u8, b: 214u8, a: 96u8 })
-    c.fill_circle(160.0f32, 700.0f32, 110.0f32, mayil.Rgba { r: 255u8, g: 92u8, b: 148u8, a: 84u8 })
 }
 
 priv fn make_context(cfg: Config) -> mayil.MayilContext {
@@ -212,16 +363,32 @@ priv fn make_context(cfg: Config) -> mayil.MayilContext {
     }
 }
 
+priv fn platform_headline(p: mayil.Platform) -> (str, str) {
+    match p {
+        .Material => ("MAYIL UI", "PURE BLOOD M3 + GLASS")
+        .Cupertino => ("MAYIL UI", "CUPERTINO LIQUID GLASS")
+        .Stripe => ("STRIPE UI", "PAYMENTS + KPI DASHBOARD")
+        .Shadcn => ("SHADCN UI", "MONOCHROME ZINC TOKENS")
+        .Fluent => ("FLUENT 2", "WINDOWS 11 ACRYLIC")
+        .Brutalist => ("BRUTAL UI", "BOLD BORDERS + OFFSET")
+    }
+}
+
 priv fn build_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
     let ctx = make_context(cfg)
     let c = mayil.Canvas.new(PHONE_W, PHONE_H, mayil.BLACK) catch { e => fail Failure { message: e.message() } }
-    make_wallpaper(mut c, cfg.brightness)
+    make_wallpaper(mut c, cfg.platform, cfg.brightness)
 
     let svg_bytes = std.bytes.Bytes.new()
     svg_bytes.push_str(SAMPLE_SVG)
-    let badge_tint = match cfg.brightness {
-        .Dark => mayil.Rgba.rgb(142u8, 240u8, 198u8)
-        .Light => mayil.Rgba.rgb(22u8, 128u8, 86u8)
+    let badge_tint = match cfg.platform {
+        .Stripe => mayil.Rgba.rgb(99u8, 91u8, 255u8)
+        .Fluent => mayil.Rgba.rgb(76u8, 194u8, 255u8)
+        .Brutalist => mayil.Rgba.rgb(255u8, 229u8, 0u8)
+        _ => match cfg.brightness {
+            .Dark => mayil.Rgba.rgb(142u8, 240u8, 198u8)
+            .Light => mayil.Rgba.rgb(22u8, 128u8, 86u8)
+        }
     }
     let svg_frame = mayil.render_svg(svg_bytes.view_of(), 24u32, 24u32, .Some(badge_tint)) catch {
         e => fail Failure { message: e.message() }
@@ -250,38 +417,84 @@ priv fn build_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
     let morph_t = mayil.island_morph_progress(.Compact, cfg.island_state, cfg.clock_ms, cfg.reduce_motion)
     mayil.draw_dynamic_island(mut c, ctx, PHONE_W, cutout, cfg.island_surface, cfg.island_state, morph_t, activity)
 
+    let (title, subtitle) = platform_headline(cfg.platform)
     let card_y = if cfg.island_state == .Expanded { 224 } else { 92 }
-    let inner_ctx = mayil.draw_adaptive_card(
-        mut c,
-        ctx,
-        mayil.Rect { x: 20, y: card_y, w: 350u32, h: 170u32 },
-        "MAYIL UI",
-        "PURE BLOOD M3 + CUPERTINO",
-    )
-    mayil.draw_ai_indicator(
-        mut c,
-        inner_ctx,
-        mayil.Rect { x: 36, y: card_y + 66, w: 318u32, h: 42u32 },
-        cfg.ai_state,
-        ai_label,
-        .Some(mayil.MediaFrame.clone_frame(svg_frame)),
-        true,
-    )
-    mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 36, y: card_y + 116, w: 152u32, h: 36u32 }, "RUN AGENT", true)
-    mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 202, y: card_y + 116, w: 152u32, h: 36u32 }, "DETAILS", false)
 
-    let ctrl_y = card_y + 190
-    mayil.draw_adaptive_text_field(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y, w: 350u32, h: 48u32 }, "PROMPT", "BUILD UI IN BLOOD", true)
-    mayil.draw_adaptive_switch(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 66, w: 350u32, h: 36u32 }, true, "LIQUID GLASS")
-    mayil.draw_adaptive_slider(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 116, w: 350u32, h: 36u32 }, 0.72f32, "BLUR")
+    if cfg.platform == .Stripe {
+        mayil.draw_stripe_metric_card(
+            mut c,
+            ctx,
+            mayil.Rect { x: 20, y: card_y, w: 350u32, h: 112u32 },
+            "GROSS VOLUME",
+            "$124.8K",
+            "+18.4%",
+            true,
+            [0.25f32, 0.42f32, 0.38f32, 0.58f32, 0.66f32, 0.74f32, 0.92f32, 1.0f32],
+        )
+        let inner_ctx = mayil.draw_adaptive_card(
+            mut c,
+            ctx,
+            mayil.Rect { x: 20, y: card_y + 128, w: 350u32, h: 126u32 },
+            title,
+            subtitle,
+        )
+        mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 36, y: card_y + 198, w: 152u32, h: 38u32 }, "PAY NOW", true)
+        mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 202, y: card_y + 198, w: 152u32, h: 38u32 }, "INVOICE", false)
 
-    let row_y = ctrl_y + 170
-    if cfg.platform == .Cupertino {
-        mayil.draw_cupertino_segmented(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 350u32, h: 36u32 }, ["CHAT", "MEDIA", "ISLAND"], 0u64)
+        let ctrl_y = card_y + 276
+        mayil.draw_adaptive_text_field(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y, w: 350u32, h: 48u32 }, "CARDHOLDER", "MAYIL PAY", true)
+        mayil.draw_adaptive_switch(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 66, w: 350u32, h: 36u32 }, true, "AUTO PAYOUTS")
+        mayil.draw_adaptive_slider(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 116, w: 350u32, h: 36u32 }, 0.78f32, "RISK LIMIT")
+        mayil.draw_stripe_badge(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 170, w: 108u32, h: 28u32 }, "SUCCEEDED", true)
+        mayil.draw_stripe_badge(mut c, ctx, mayil.Rect { x: 140, y: ctrl_y + 170, w: 108u32, h: 28u32 }, "DISPUTED", false)
     } else {
-        mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 108u32, h: 34u32 }, "GLASS", true)
-        mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 140, y: row_y, w: 108u32, h: 34u32 }, "ISLAND", false)
-        mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 260, y: row_y, w: 110u32, h: 34u32 }, "MEDIA", false)
+        let inner_ctx = mayil.draw_adaptive_card(
+            mut c,
+            ctx,
+            mayil.Rect { x: 20, y: card_y, w: 350u32, h: 170u32 },
+            title,
+            subtitle,
+        )
+        mayil.draw_ai_indicator(
+            mut c,
+            inner_ctx,
+            mayil.Rect { x: 36, y: card_y + 66, w: 318u32, h: 42u32 },
+            cfg.ai_state,
+            ai_label,
+            .Some(mayil.MediaFrame.clone_frame(svg_frame)),
+            true,
+        )
+        mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 36, y: card_y + 116, w: 152u32, h: 36u32 }, "RUN AGENT", true)
+        mayil.draw_adaptive_button(mut c, inner_ctx, mayil.Rect { x: 202, y: card_y + 116, w: 152u32, h: 36u32 }, "DETAILS", false)
+
+        let ctrl_y = card_y + 190
+        mayil.draw_adaptive_text_field(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y, w: 350u32, h: 48u32 }, "PROMPT", "BUILD UI IN BLOOD", true)
+        mayil.draw_adaptive_switch(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 66, w: 350u32, h: 36u32 }, true, "LIQUID GLASS")
+        mayil.draw_adaptive_slider(mut c, ctx, mayil.Rect { x: 20, y: ctrl_y + 116, w: 350u32, h: 36u32 }, 0.72f32, "BLUR")
+
+        let row_y = ctrl_y + 170
+        match cfg.platform {
+            .Cupertino => mayil.draw_cupertino_segmented(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 350u32, h: 36u32 }, ["CHAT", "MEDIA", "ISLAND"], 0u64)
+            .Shadcn => {
+                mayil.draw_shadcn_badge(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 98u32, h: 30u32 }, "ZINC", true)
+                mayil.draw_shadcn_badge(mut c, ctx, mayil.Rect { x: 130, y: row_y, w: 98u32, h: 30u32 }, "RADIX", false)
+                mayil.draw_shadcn_badge(mut c, ctx, mayil.Rect { x: 240, y: row_y, w: 130u32, h: 30u32 }, "ZERO FFI", false)
+            }
+            .Fluent => {
+                mayil.draw_fluent_button(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 108u32, h: 34u32 }, "MICA", .Accent)
+                mayil.draw_fluent_button(mut c, ctx, mayil.Rect { x: 140, y: row_y, w: 108u32, h: 34u32 }, "ACRYLIC", .Standard)
+                mayil.draw_fluent_button(mut c, ctx, mayil.Rect { x: 260, y: row_y, w: 110u32, h: 34u32 }, "SUBTLE", .Subtle)
+            }
+            .Brutalist => {
+                mayil.draw_brutalist_button(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 168u32, h: 38u32 }, "SHIP IT!", .Primary)
+                mayil.draw_brutalist_button(mut c, ctx, mayil.Rect { x: 202, y: row_y, w: 168u32, h: 38u32 }, "NO BLUR", .Secondary)
+            }
+            _ => {
+                mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 20, y: row_y, w: 108u32, h: 34u32 }, "GLASS", true)
+                mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 140, y: row_y, w: 108u32, h: 34u32 }, "ISLAND", false)
+                mayil.draw_m3_chip(mut c, ctx, mayil.Rect { x: 260, y: row_y, w: 110u32, h: 34u32 }, "MEDIA", false)
+            }
+        }
     }
 
     mayil.draw_adaptive_nav_bar(mut c, ctx, mayil.Rect { x: 12, y: 760, w: 366u32, h: 68u32 }, "MAYIL", ["HOME", "CHAT", "MEDIA", "SYS"], 1u64)
@@ -291,7 +504,7 @@ priv fn build_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
 priv fn build_i18n_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
     let ctx = make_context(cfg)
     let c = mayil.Canvas.new(PHONE_W, PHONE_H, mayil.BLACK) catch { e => fail Failure { message: e.message() } }
-    make_wallpaper(mut c, cfg.brightness)
+    make_wallpaper(mut c, cfg.platform, cfg.brightness)
 
     let accent = match cfg.brightness {
         .Dark => mayil.Rgba.rgb(142u8, 240u8, 198u8)
@@ -318,7 +531,7 @@ priv fn build_i18n_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
     }
 
     let labels: Vec<str> = ["TAMIL / TA", "JAPANESE / JA", "RUSSIAN / RU", "CHINESE / ZH", "LATIN / EN"]
-    let samples: Vec<str> = ["மயில் வணக்கம்", "まいる 思考中", "Майил Привет", "孔雀 思考中", "MAYIL UI 0.1"]
+    let samples: Vec<str> = ["மயில் வணக்கம்", "まいる 思考中", "Майил Привет", "孔雀 思考中", "MAYIL UI 0.2"]
     let subtags: Vec<str> = ["TAMIL CORE GLYPHS + COMBINING", "KANA + UI CJK GLYPHS", "FULL 33-LETTER CYRILLIC", "UI CJK GLYPHS + FALLBACK", "FULL ASCII 5X7 + METRICS"]
 
     let y = 92
@@ -335,8 +548,190 @@ priv fn build_i18n_scene(cfg: Config) -> mayil.Canvas fails { Failure } {
     c
 }
 
+priv fn write_media_png(path: str, frame: mayil.MediaFrame) -> str needs { std.sys.Fs } fails { Failure } {
+    let c = mayil.Canvas { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), semantics: [] }
+    let png = c.encode_png() catch { e => fail Failure { message: e.message() } }
+    std.sys.Fs.write_atomic(path, png.view_of()) catch {
+        e => fail Failure { message: "$path: write failed ($e)" }
+    }
+    "wrote $path (${frame.width}x${frame.height}, ${png.len()} bytes)\n"
+}
+
+priv fn execute_svg(cfg: Config) -> str needs { std.sys.Fs } fails { Failure } {
+    let action = cfg.svg_action
+    let size = if cfg.svg_size == 0u32 { 160u32 } else { cfg.svg_size }
+    let summary = std.bytes.Bytes.new()
+
+    if action == "create" {
+        let preset = match cfg.input { .Some(p) => p, .None => "ai-orb" }
+        let tl = mayil.preset_morph_timeline(preset, size) catch { e => fail Failure { message: e.message() } }
+        let doc = tl.doc_at(0, true) catch { e => fail Failure { message: e.message() } }
+        let xml = doc.to_svg()
+        match cfg.output {
+            .Some(path) => {
+                std.sys.Fs.write_atomic(path, xml) catch { e => fail Failure { message: "$path: write failed ($e)" } }
+                summary.push_str("wrote $path (${xml.len()} bytes)\n")
+            }
+            .None => summary.push_str(xml)
+        }
+        if cfg.render_out is .Some(png_path) {
+            let f = doc.render(size, size) catch { e => fail Failure { message: e.message() } }
+            summary.push_str(write_media_png(png_path, f)?)
+        }
+        return summary.to_str() ?? ""
+    }
+
+    if action == "edit" {
+        let .Some(in_path) = cfg.input else { fail Failure { message: "svg edit requires IN.svg" } }
+        let bytes = std.sys.Fs.read_regular_bounded(in_path, MAX_JSON_BYTES) catch {
+            e => fail Failure { message: "$in_path: read failed ($e)" }
+        }
+        let xml_in = bytes.to_str() catch { _ => fail Failure { message: "$in_path: invalid UTF-8" } }
+        let doc = mayil.SvgDoc.parse(xml_in) catch { e => fail Failure { message: e.message() } }
+        let target_id = match cfg.svg_id {
+            .Some(id) => id
+            .None => if doc.elems.len() > 0 { doc.elems[0].id.clone() } else { "" }
+        }
+        if cfg.svg_fill is .Some(fs) {
+            let col: Option<mayil.Rgba> = if fs == "none" { .None } else {
+                .Some(mayil.Rgba.parse(fs) catch { e => fail Failure { message: e.message() } })
+            }
+            let _ = doc.set_fill(target_id, col)
+        }
+        if cfg.svg_stroke is .Some(ss) {
+            let col: Option<mayil.Rgba> = if ss == "none" { .None } else {
+                .Some(mayil.Rgba.parse(ss) catch { e => fail Failure { message: e.message() } })
+            }
+            let sw = match cfg.svg_stroke_width { .Some(w) => w, .None => 2.0f32 }
+            let _ = doc.set_stroke(target_id, col, sw)
+        }
+        if cfg.svg_translate is .Some(tp) {
+            let (dx, dy) = parse_pair_f32(tp, "--translate")?
+            let _ = doc.translate(target_id, dx, dy)
+        }
+        if cfg.svg_scale is .Some(sp) {
+            let (sx, sy) = parse_pair_f32(sp, "--scale")?
+            let _ = doc.scale(target_id, sx, sy)
+        }
+        if cfg.svg_rotate is .Some(deg) {
+            let _ = doc.rotate(target_id, deg, doc.view_w * 0.5f32, doc.view_h * 0.5f32)
+        }
+        if cfg.svg_recolor is .Some(rc) {
+            let parts = rc.split(",")
+            if parts.len() != 2 { fail Failure { message: "--recolor expects FROM,TO" } }
+            let from_c = mayil.Rgba.parse(parts[0].trim()) catch { e => fail Failure { message: e.message() } }
+            let to_c = mayil.Rgba.parse(parts[1].trim()) catch { e => fail Failure { message: e.message() } }
+            let n = doc.recolor_all(from_c, to_c)
+            summary.push_str("recolored $n paint attributes\n")
+        }
+        if cfg.svg_remove is .Some(rid) {
+            let _ = doc.remove(rid)
+        }
+        let xml_out = doc.to_svg()
+        match cfg.output {
+            .Some(path) => {
+                std.sys.Fs.write_atomic(path, xml_out) catch { e => fail Failure { message: "$path: write failed ($e)" } }
+                summary.push_str("wrote $path (${xml_out.len()} bytes)\n")
+            }
+            .None => summary.push_str(xml_out)
+        }
+        if cfg.render_out is .Some(png_path) {
+            let f = doc.render(size, size) catch { e => fail Failure { message: e.message() } }
+            summary.push_str(write_media_png(png_path, f)?)
+        }
+        return summary.to_str() ?? ""
+    }
+
+    if action == "morph" {
+        let preset = match cfg.input { .Some(p) => p, .None => "ai-orb" }
+        let tl = mayil.preset_morph_timeline(preset, size) catch { e => fail Failure { message: e.message() } }
+        let t_clamped = if cfg.svg_t < 0.0f32 { 0.0f32 } else if cfg.svg_t > 1.0f32 { 1.0f32 } else { cfg.svg_t }
+        let t_ms = (tl.total_duration_ms().to_f32() * t_clamped).to_u64()
+        let doc = tl.doc_at(t_ms, cfg.reduce_motion) catch { e => fail Failure { message: e.message() } }
+        let xml = doc.to_svg()
+        match cfg.output {
+            .Some(path) => {
+                std.sys.Fs.write_atomic(path, xml) catch { e => fail Failure { message: "$path: write failed ($e)" } }
+                summary.push_str("wrote $path (${xml.len()} bytes)\n")
+            }
+            .None => if cfg.render_out is .None { summary.push_str(xml) }
+        }
+        if cfg.render_out is .Some(png_path) {
+            let f = doc.render(size, size) catch { e => fail Failure { message: e.message() } }
+            summary.push_str(write_media_png(png_path, f)?)
+        }
+        return summary.to_str() ?? ""
+    }
+
+    if action == "gif" {
+        let preset = match cfg.input { .Some(p) => p, .None => "ai-orb" }
+        let .Some(out_path) = cfg.output else { fail Failure { message: "svg gif requires -o OUT.gif" } }
+        let tl = mayil.preset_morph_timeline(preset, size) catch { e => fail Failure { message: e.message() } }
+        let gif = mayil.svg_timeline_to_gif(tl, size, size, cfg.svg_fps, 0u16) catch { e => fail Failure { message: e.message() } }
+        std.sys.Fs.write_atomic(out_path, gif.view_of()) catch {
+            e => fail Failure { message: "$out_path: write failed ($e)" }
+        }
+        return "wrote $out_path (${size}x${size}, ${cfg.svg_fps} fps, ${gif.len()} bytes)\n"
+    }
+
+    if action == "gif-files" {
+        let .Some(path_a) = cfg.input else { fail Failure { message: "svg gif-files requires A.svg B.svg" } }
+        let .Some(path_b) = cfg.input2 else { fail Failure { message: "svg gif-files requires A.svg B.svg" } }
+        let .Some(out_path) = cfg.output else { fail Failure { message: "svg gif-files requires -o OUT.gif" } }
+        let ba = std.sys.Fs.read_regular_bounded(path_a, MAX_JSON_BYTES) catch { e => fail Failure { message: "$path_a: read failed ($e)" } }
+        let bb = std.sys.Fs.read_regular_bounded(path_b, MAX_JSON_BYTES) catch { e => fail Failure { message: "$path_b: read failed ($e)" } }
+        let sa = ba.to_str() catch { _ => fail Failure { message: "$path_a: invalid UTF-8" } }
+        let sb = bb.to_str() catch { _ => fail Failure { message: "$path_b: invalid UTF-8" } }
+        let da = mayil.SvgDoc.parse(sa) catch { e => fail Failure { message: e.message() } }
+        let db = mayil.SvgDoc.parse(sb) catch { e => fail Failure { message: e.message() } }
+        let tl = mayil.SvgTimeline {
+            frames: [da, db]
+            durations_ms: [cfg.svg_duration_ms, cfg.svg_duration_ms]
+            easing: .EaseInOut
+            loop_anim: true
+        }
+        let gif = mayil.svg_timeline_to_gif(tl, size, size, cfg.svg_fps, 0u16) catch { e => fail Failure { message: e.message() } }
+        std.sys.Fs.write_atomic(out_path, gif.view_of()) catch {
+            e => fail Failure { message: "$out_path: write failed ($e)" }
+        }
+        return "wrote $out_path (${size}x${size}, ${cfg.svg_fps} fps, ${gif.len()} bytes)\n"
+    }
+
+    if action == "interactive" {
+        let preset = match cfg.input { .Some(p) => p, .None => "ai-orb" }
+        let isvg = mayil.preset_interactive_svg(preset, size) catch { e => fail Failure { message: e.message() } }
+        if cfg.svg_hover is .Some(hp) {
+            let (hx, hy) = parse_pair_f32(hp, "--hover")?
+            let _ = isvg.on_pointer_move(hx, hy)
+        }
+        if cfg.svg_click is .Some(cp) {
+            let (cx, cy) = parse_pair_f32(cp, "--click")?
+            let _ = isvg.on_pointer_down(cx, cy)
+            let _ = isvg.on_pointer_up(cx, cy, cfg.clock_ms)
+        }
+        let doc = isvg.resolve_doc(cfg.clock_ms + 300, cfg.reduce_motion)
+        let xml = doc.to_svg()
+        summary.push_str("state=${isvg.last_event}\n")
+        match cfg.output {
+            .Some(path) => {
+                std.sys.Fs.write_atomic(path, xml) catch { e => fail Failure { message: "$path: write failed ($e)" } }
+                summary.push_str("wrote $path (${xml.len()} bytes)\n")
+            }
+            .None => if cfg.render_out is .None { summary.push_str(xml) }
+        }
+        if cfg.render_out is .Some(png_path) {
+            let f = doc.render(size, size) catch { e => fail Failure { message: e.message() } }
+            summary.push_str(write_media_png(png_path, f)?)
+        }
+        return summary.to_str() ?? ""
+    }
+
+    fail Failure { message: "unknown svg action \"$action\" (expected create|edit|morph|gif|gif-files|interactive)" }
+}
+
 priv fn execute(cfg: Config) -> str needs { std.sys.Fs } fails { Failure } {
     if cfg.command == "help" { return HELP.clone() }
+    if cfg.command == "svg" { return execute_svg(cfg)? }
 
     if cfg.command == "catalog" {
         let items = mayil.catalog_filter(cfg.search, cfg.layer)

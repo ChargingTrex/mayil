@@ -639,6 +639,152 @@ pub fn catalog_items() -> Vec<CatalogItem> {
             snippet: "let canvas = render_figma_json(figma_json, ctx)?"
             tags: "figma render preview png semantics"
         },
+        // --- Stripe ---
+        CatalogItem {
+            id: "stripe.palette"
+            name: "StripePalette.for_brightness"
+            layer: "stripe"
+            category: "theme"
+            summary: "Stripe fintech palette with Blurple (#635BFF), slate ink, emerald positive, and WCAG checks."
+            signature: "StripePalette.for_brightness(brightness: Brightness, high_contrast: bool) -> StripePalette"
+            snippet: "let pal = StripePalette.for_brightness(.Light, false)"
+            tags: "stripe blurple fintech palette theme"
+        },
+        CatalogItem {
+            id: "stripe.metric_card"
+            name: "draw_stripe_metric_card"
+            layer: "stripe"
+            category: "dashboard"
+            summary: "Stripe Dashboard KPI card with top gradient accent bar, value, delta pill badge, and mini sparkline."
+            signature: "draw_stripe_metric_card(mut c, ctx, rect, title, value, delta, positive, sparkline)"
+            snippet: "draw_stripe_metric_card(mut c, ctx, rect, \"MRR\", \"$124.8K\", \"+18.4%\", true, [0.3f32, 0.7f32, 1.0f32])"
+            tags: "stripe kpi metric card dashboard sparkline badge"
+        },
+        CatalogItem {
+            id: "stripe.widgets"
+            name: "draw_stripe_button / card / badge / switch / slider / text_field / nav_bar"
+            layer: "stripe"
+            category: "widgets"
+            summary: "Full Stripe widget set with 6px radius, slate borders, Blurple focus rings, and Glass support."
+            signature: "draw_stripe_button(mut c, ctx, rect, label, kind: StripeButtonKind)"
+            snippet: "draw_stripe_button(mut c, ctx, rect, \"Pay Now\", .Primary)"
+            tags: "stripe button card badge switch slider input navbar"
+        },
+        // --- Shadcn ---
+        CatalogItem {
+            id: "shadcn.palette"
+            name: "ShadcnPalette.for_brightness"
+            layer: "shadcn"
+            category: "theme"
+            summary: "Monochrome Zinc palette for Shadcn UI with crisp hairline borders and light/dark inversion."
+            signature: "ShadcnPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> ShadcnPalette"
+            snippet: "let pal = ShadcnPalette.for_brightness(.Dark, false)"
+            tags: "shadcn zinc monochrome palette theme"
+        },
+        CatalogItem {
+            id: "shadcn.widgets"
+            name: "draw_shadcn_button / card / badge / switch / slider / text_field / nav_bar"
+            layer: "shadcn"
+            category: "widgets"
+            summary: "Shadcn UI widget suite with 8px radius, hairline borders, ring focus, and solid/secondary badges."
+            signature: "draw_shadcn_button(mut c, ctx, rect, label, kind: ShadcnButtonKind)"
+            snippet: "draw_shadcn_button(mut c, ctx, rect, \"Continue\", .Default)"
+            tags: "shadcn button card badge switch slider input navbar"
+        },
+        // --- Fluent 2 ---
+        CatalogItem {
+            id: "fluent.palette"
+            name: "FluentPalette.for_brightness"
+            layer: "fluent"
+            category: "theme"
+            summary: "Windows 11 Fluent 2 Mica/Acrylic color palette anchored on Fluent Blue (#0078D4 / #4CC2FF)."
+            signature: "FluentPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> FluentPalette"
+            snippet: "let pal = FluentPalette.for_brightness(.Dark, false)"
+            tags: "fluent windows acrylic mica palette theme"
+        },
+        CatalogItem {
+            id: "fluent.widgets"
+            name: "draw_fluent_button / card / switch / slider / text_field / nav_bar"
+            layer: "fluent"
+            category: "widgets"
+            summary: "Fluent 2 widget set with translucent Acrylic/Glass cards and signature bottom focus underline."
+            signature: "draw_fluent_button(mut c, ctx, rect, label, kind: FluentButtonKind)"
+            snippet: "draw_fluent_button(mut c, ctx, rect, \"Apply\", .Accent)"
+            tags: "fluent button card switch slider input navbar acrylic"
+        },
+        // --- Neo-Brutalist ---
+        CatalogItem {
+            id: "brutalist.palette"
+            name: "BrutalistPalette.for_brightness"
+            layer: "brutalist"
+            category: "theme"
+            summary: "High-contrast Neo-Brutalist palette with Electric Yellow (light) / Neon Mint (dark) accents."
+            signature: "BrutalistPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> BrutalistPalette"
+            snippet: "let pal = BrutalistPalette.for_brightness(.Light, false)"
+            tags: "brutalist neo-brutalist bold yellow shadow palette"
+        },
+        CatalogItem {
+            id: "brutalist.widgets"
+            name: "draw_brutalist_button / card / switch / slider / text_field / nav_bar"
+            layer: "brutalist"
+            category: "widgets"
+            summary: "Neo-Brutalist widgets with sharp corners, thick 2.5px borders, and hard +4,+4 offset shadows."
+            signature: "draw_brutalist_button(mut c, ctx, rect, label, kind: BrutalistButtonKind)"
+            snippet: "draw_brutalist_button(mut c, ctx, rect, \"SHIP IT!\", .Primary)"
+            tags: "brutalist button card switch slider input navbar shadow"
+        },
+        // --- SVG Studio ---
+        CatalogItem {
+            id: "svg.doc"
+            name: "SvgDoc (Create & Parse)"
+            layer: "svg_studio"
+            category: "vector"
+            summary: "Pure-Blood SVG document builder, XML serializer, transform baker, and SVG markup parser."
+            signature: "SvgDoc.new(w, h, bg) | SvgDoc.parse(svg_markup) | doc.to_svg() | doc.render(w, h)"
+            snippet: "let doc = SvgDoc.new(160u32, 160u32, .None); doc.add_star(\"s\", 80.0f32, 80.0f32, 50.0f32, 20.0f32, 5u32, -90.0f32, SvgStyle {})"
+            tags: "svg create parse edit modify xml render studio"
+        },
+        CatalogItem {
+            id: "svg.edit"
+            name: "SvgDoc Edit API"
+            layer: "svg_studio"
+            category: "editor"
+            summary: "Edit elements by ID: set_fill, set_stroke, set_opacity, translate, scale, rotate, remove, recolor_all."
+            signature: "doc.set_fill(id, fill) | doc.rotate(id, deg, px, py) | doc.recolor_all(from, to)"
+            snippet: "doc.set_fill(\"core\", .Some(Rgba.rgb(45u8, 212u8, 191u8))); doc.rotate(\"core\", 45.0f32, 80.0f32, 80.0f32)"
+            tags: "svg edit modify fill stroke transform rotate scale recolor"
+        },
+        CatalogItem {
+            id: "svg.morph"
+            name: "morph_shape / morph_doc / SvgTimeline"
+            layer: "svg_studio"
+            category: "animation"
+            summary: "Smooth cross-shape 48-point ring morphing with easing curves, keyframed timelines, and 4 presets."
+            signature: "morph_doc(a, b, t, easing) | preset_morph_timeline(name, size) -> SvgTimeline"
+            snippet: "let tl = preset_morph_ai_orb(160u32, blurple, teal); let frame = tl.frame_at(420, 160u32, 160u32, false)?"
+            tags: "svg morph animation tween timeline easing orb play pause"
+        },
+        CatalogItem {
+            id: "svg.interactive"
+            name: "InteractiveSvg / draw_interactive_svg"
+            layer: "svg_studio"
+            category: "interactive"
+            summary: "Hit-testing, pointer move/down/up events, hover scale/rotate, click-toggle morphing, and semantics."
+            signature: "preset_interactive_svg(name, size) | isvg.on_pointer_up(x, y, clock_ms) | draw_interactive_svg(...)"
+            snippet: "let isvg = preset_interactive_svg(\"ai-orb\", 160u32)?; isvg.on_pointer_up(80.0f32, 80.0f32, 100)"
+            tags: "svg interactive hit test hover click toggle morph"
+        },
+        // --- SVG GIF Encoder ---
+        CatalogItem {
+            id: "svg_gif.encode"
+            name: "encode_gif / svg_timeline_to_gif / svg_frames_to_gif"
+            layer: "svg_gif"
+            category: "animation"
+            summary: "Pure-Blood animated GIF89a encoder with 256-color palette, Bayer dithering, LZW, and NETSCAPE2.0 looping."
+            signature: "svg_timeline_to_gif(tl, width, height, fps, loop_count) -> Vec<u8> fails { Error }"
+            snippet: "let gif = svg_timeline_to_gif(preset_morph_ai_orb(160u32, blurple, teal), 160u32, 160u32, 15u32, 0u16)?"
+            tags: "gif gif89a svg animate morph export lzw encode"
+        },
     ]
 }
 
@@ -725,7 +871,7 @@ pub fn catalog_to_json(items: Vec<CatalogItem>) -> str {
     }
     let root = cat_new_obj()
     root.push("library", .Str("mayil"))
-    root.push("version", .Str("0.1.0"))
+    root.push("version", .Str("0.2.0"))
     root.push("count", std.json.Value.from_u64(items.len()))
     root.push("items", .List(arr.items))
     root.finish().encode()

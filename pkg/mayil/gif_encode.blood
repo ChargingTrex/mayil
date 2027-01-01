@@ -1,0 +1,372 @@
+/// Pure-Blood GIF89a animated encoder for `mayil` (`caps: []`, zero FFI).
+/// Encodes RGBA8 `MediaFrame` sequences, `SvgTimeline` morphs, and `SvgDoc` lists
+/// into spec-compliant looping GIF89a animations with a deterministic 256-color palette,
+/// 2x2 ordered Bayer dithering, and variable-width LZW compression (9..=12 bits).
+namespace mayil
+
+priv const GIF_TRANSPARENT_IDX: u8 = 255u8
+priv const GIF_CLEAR_CODE: u32 = 256u32
+priv const GIF_EOI_CODE: u32 = 257u32
+priv const GIF_MAX_CODE: u32 = 4095u32
+priv const GIF_HASH_SIZE: u64 = 8192
+
+priv fn write_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 255u16).to_u8())
+    out.push(((v >> 8u16) & 255u16).to_u8())
+}
+
+/// Builds a deterministic 256-color Global Color Table (768 bytes):
+/// - Indices `0..215`: 6x6x6 RGB cube
+/// - Indices `216..254`: grayscale ramp + vivid UI accents
+/// - Index `255`: reserved transparent color slot
+priv fn build_gif_palette() -> Vec<u8> {
+    let pal: Vec<u8> = Vec.with_capacity(768)
+    let levels: [u8] = [0u8, 51u8, 102u8, 153u8, 204u8, 255u8]
+    for ri in 0..6 {
+        for gi in 0..6 {
+            for bi in 0..6 {
+                pal.push(levels[ri])
+                pal.push(levels[gi])
+                pal.push(levels[bi])
+            }
+        }
+    }
+    // 216..240: 24-step grayscale ramp (fills subtle dark/light UI tones).
+    for i in 0..24 {
+        let g = (10 + i * 10).to_u8()
+        pal.push(g)
+        pal.push(g)
+        pal.push(g)
+    }
+    // 240..255: 15 curated UI & morph accent colors (index 255 reserved for transparency).
+    let accents: [u8] = [
+        99u8, 91u8, 255u8,    // 240 Stripe Blurple
+        122u8, 115u8, 255u8,  // 241 Dark Blurple
+        45u8, 212u8, 191u8,   // 242 Mayil Teal
+        94u8, 234u8, 212u8,   // 243 Bright Teal
+        129u8, 140u8, 248u8,  // 244 Indigo
+        244u8, 114u8, 182u8,  // 245 Pink
+        255u8, 229u8, 0u8,    // 246 Brutalist Yellow
+        92u8, 242u8, 168u8,   // 247 Neon Mint
+        16u8, 185u8, 129u8,   // 248 Emerald
+        239u8, 68u8, 68u8,    // 249 Error Red
+        245u8, 158u8, 11u8,   // 250 Amber
+        0u8, 120u8, 212u8,    // 251 Fluent Blue
+        11u8, 14u8, 26u8,     // 252 Mayil Deep Space BG
+        24u8, 30u8, 52u8,     // 253 Mayil Card BG
+        17u8, 24u8, 39u8,     // 254 Slate Surface
+    ]
+    for a in accents { pal.push(a) }
+    // 255: Transparent slot placeholder
+    pal.push(0u8)
+    pal.push(0u8)
+    pal.push(0u8)
+    pal
+}
+
+priv fn bayer2x2_offset(x: u32, y: u32) -> i32 {
+    let idx = ((y & 1u32) << 1u32) | (x & 1u32)
+    match idx {
+        0u32 => -12
+        1u32 => 4
+        2u32 => 12
+        _ => -4
+    }
+}
+
+priv fn clamp_u8_i32(v: i32) -> u8 {
+    if v <= 0 { 0u8 } else if v >= 255 { 255u8 } else { v.to_u8() }
+}
+
+/// Fast nearest-index quantization against the deterministic 256-color palette
+/// (checks the 6x6x6 cube neighbor plus curated indices 216..254).
+priv fn quantize_pixel(r: u8, g: u8, b: u8, a: u8, x: u32, y: u32, pal: [u8]) -> u8 {
+    if a < 128u8 { return GIF_TRANSPARENT_IDX }
+    let d = bayer2x2_offset(x, y)
+    let dr = clamp_u8_i32(r.to_i32() + d)
+    let dg = clamp_u8_i32(g.to_i32() + d)
+    let db = clamp_u8_i32(b.to_i32() + d)
+
+    let rq = (dr.to_u32() + 25u32) / 51u32
+    let gq = (dg.to_u32() + 25u32) / 51u32
+    let bq = (db.to_u32() + 25u32) / 51u32
+    let cr = if rq > 5u32 { 5u32 } else { rq }
+    let cg = if gq > 5u32 { 5u32 } else { gq }
+    let cb = if bq > 5u32 { 5u32 } else { bq }
+    let best_idx = (cr * 36u32 + cg * 6u32 + cb).to_u8()
+    let bi = best_idx.to_u64() * 3
+    let er = r.to_i32() - pal[bi].to_i32()
+    let eg = g.to_i32() - pal[bi + 1].to_i32()
+    let eb = b.to_i32() - pal[bi + 2].to_i32()
+    let best_dist = er * er + eg * eg + eb * eb
+
+    // Compare against curated grayscale + accent entries (216..254) using undithered RGB.
+    for i in 216u64..255u64 {
+        let pi = i * 3
+        let dr2 = r.to_i32() - pal[pi].to_i32()
+        let dg2 = g.to_i32() - pal[pi + 1].to_i32()
+        let db2 = b.to_i32() - pal[pi + 2].to_i32()
+        let dist = dr2 * dr2 + dg2 * dg2 + db2 * db2
+        if dist < best_dist {
+            best_dist = dist
+            best_idx = i.to_u8()
+        }
+    }
+    best_idx
+}
+
+priv struct LzwWriter {
+    bits: u64 = 0
+    bit_count: u32 = 0u32
+    block: Vec<u8> = []
+    out: Vec<u8> = []
+}
+
+priv fn LzwWriter.flush_block(mut w: LzwWriter) {
+    if w.block.len() == 0 { return }
+    w.out.push(w.block.len().to_u8())
+    for b in w.block { w.out.push(b) }
+    w.block = []
+}
+
+priv fn LzwWriter.emit(mut w: LzwWriter, code: u32, code_bits: u32) {
+    w.bits = w.bits | (code.to_u64() << w.bit_count.to_u64())
+    w.bit_count += code_bits
+    while w.bit_count >= 8u32 {
+        w.block.push((w.bits & 255).to_u8())
+        w.bits = w.bits >> 8
+        w.bit_count -= 8u32
+        if w.block.len() == 255 {
+            w.flush_block()
+        }
+    }
+}
+
+priv fn LzwWriter.finish(mut w: LzwWriter) -> Vec<u8> {
+    if w.bit_count > 0u32 {
+        w.block.push((w.bits & 255).to_u8())
+        w.bits = 0
+        w.bit_count = 0u32
+    }
+    w.flush_block()
+    w.out.push(0u8)
+    w.out.clone()
+}
+
+/// Encodes an indexed pixel stream into GIF LZW data (`min_code_size = 8`).
+priv fn lzw_encode_indices(indices: [u8]) -> Vec<u8> {
+    let writer = LzwWriter {}
+    let ht_keys: Vec<u32> = Vec.filled(GIF_HASH_SIZE, 0xFFFF_FFFFu32)
+    let ht_vals: Vec<u16> = Vec.filled(GIF_HASH_SIZE, 0u16)
+
+    let code_bits: u32 = 9u32
+    let next_code: u32 = 258u32
+    writer.emit(GIF_CLEAR_CODE, code_bits)
+
+    if indices.len() == 0 {
+        writer.emit(GIF_EOI_CODE, code_bits)
+        return writer.finish()
+    }
+
+    let prefix: u32 = indices[0].to_u32()
+    for i in 1..indices.len() {
+        let ch: u32 = indices[i].to_u32()
+        let key: u32 = (prefix << 8u32) | ch
+        let slot: u64 = ((prefix.to_u64() * 257 + ch.to_u64() * 31) & (GIF_HASH_SIZE - 1))
+        let found: i64 = -1
+        while ht_keys[slot] != 0xFFFF_FFFFu32 {
+            if ht_keys[slot] == key {
+                found = ht_vals[slot].to_i64()
+                break
+            }
+            slot = (slot + 1) & (GIF_HASH_SIZE - 1)
+        }
+        if found >= 0 {
+            prefix = found.to_u32()
+        } else {
+            writer.emit(prefix, code_bits)
+            if next_code < GIF_MAX_CODE {
+                ht_keys[slot] = key
+                ht_vals[slot] = next_code.to_u16()
+                next_code += 1u32
+                if next_code > (1u32 << code_bits) && code_bits < 12u32 {
+                    code_bits += 1u32
+                }
+            } else {
+                writer.emit(GIF_CLEAR_CODE, code_bits)
+                for k in 0..GIF_HASH_SIZE {
+                    ht_keys[k] = 0xFFFF_FFFFu32
+                }
+                code_bits = 9u32
+                next_code = 258u32
+            }
+            prefix = ch
+        }
+    }
+    writer.emit(prefix, code_bits)
+    writer.emit(GIF_EOI_CODE, code_bits)
+    writer.finish()
+}
+
+/// Encodes one or more RGBA8 `MediaFrame`s into a spec-compliant looping GIF89a byte vector.
+/// All frames must match the first frame's dimensions. `loop_count = 0` loops forever.
+pub fn encode_gif(
+    frames: Vec<MediaFrame>,
+    delays_ms: Vec<u32>,
+    loop_count: u16,
+) -> Vec<u8> fails { Error } {
+    if frames.len() == 0 {
+        fail .BadMedia { kind: "gif", reason: "requires at least one frame" }
+    }
+    if frames.len() > MAX_GIF_FRAMES {
+        fail .BadMedia { kind: "gif", reason: "frame count exceeds MAX_GIF_FRAMES ($MAX_GIF_FRAMES)" }
+    }
+    let w = frames[0].width
+    let h = frames[0].height
+    if w == 0u32 || h == 0u32 || w > 65535u32 || h > 65535u32 {
+        fail .BadSize { width: w, height: h }
+    }
+    let count = w.to_u64() * h.to_u64()
+    if count > MAX_PIXELS {
+        fail .BadSize { width: w, height: h }
+    }
+    let expected = count * 4
+    for f in frames {
+        if f.width != w || f.height != h || f.pixels.len() < expected {
+            fail .BadMedia { kind: "gif", reason: "all frames must match ${w}x${h}" }
+        }
+    }
+
+    let pal = build_gif_palette()
+    let out: Vec<u8> = Vec.with_capacity(4096)
+
+    // Header: GIF89a
+    out.push('G'); out.push('I'); out.push('F')
+    out.push('8'); out.push('9'); out.push('a')
+
+    // Logical Screen Descriptor (Global Color Table flag + 8-bit resolution + size=7 -> 256 colors)
+    write_u16_le(mut out, w.to_u16())
+    write_u16_le(mut out, h.to_u16())
+    out.push(0xF7u8)
+    out.push(GIF_TRANSPARENT_IDX)
+    out.push(0u8)
+
+    // Global Color Table (256 * 3 bytes)
+    for b in pal { out.push(b) }
+
+    // NETSCAPE2.0 Application Extension for looping animations.
+    if frames.len() > 1 {
+        out.push(0x21u8)
+        out.push(0xFFu8)
+        out.push(11u8)
+        out.push('N'); out.push('E'); out.push('T'); out.push('S')
+        out.push('C'); out.push('A'); out.push('P'); out.push('E')
+        out.push('2'); out.push('.'); out.push('0')
+        out.push(3u8)
+        out.push(1u8)
+        write_u16_le(mut out, loop_count)
+        out.push(0u8)
+    }
+
+    // Per-frame Graphic Control Extension + Image Descriptor + LZW data.
+    for fi in 0..frames.len() {
+        let frame = frames[fi]
+        let delay_ms = if fi < delays_ms.len() { delays_ms[fi] } else { 100u32 }
+        let raw_cs = delay_ms / 10u32
+        let delay_cs = if raw_cs < 2u32 { 2u32 } else if raw_cs > 65535u32 { 65535u32 } else { raw_cs }
+
+        // GCE: disposal=2 (restore to background), transparent color flag=1
+        out.push(0x21u8)
+        out.push(0xF9u8)
+        out.push(4u8)
+        out.push(0x09u8)
+        write_u16_le(mut out, delay_cs.to_u16())
+        out.push(GIF_TRANSPARENT_IDX)
+        out.push(0u8)
+
+        // Image Descriptor
+        out.push(0x2Cu8)
+        write_u16_le(mut out, 0u16)
+        write_u16_le(mut out, 0u16)
+        write_u16_le(mut out, w.to_u16())
+        write_u16_le(mut out, h.to_u16())
+        out.push(0u8)
+
+        // Quantize RGBA8 -> palette indices
+        let indices: Vec<u8> = Vec.with_capacity(count)
+        let pal_view = pal.view_of()
+        for y in 0..h {
+            let row = y.to_u64() * w.to_u64()
+            for x in 0..w {
+                let at = (row + x.to_u64()) * 4
+                indices.push(quantize_pixel(
+                    frame.pixels[at],
+                    frame.pixels[at + 1],
+                    frame.pixels[at + 2],
+                    frame.pixels[at + 3],
+                    x,
+                    y,
+                    pal_view,
+                ))
+            }
+        }
+
+        // LZW minimum code size = 8 + compressed sub-blocks
+        out.push(8u8)
+        let lzw = lzw_encode_indices(indices.view_of())
+        for b in lzw { out.push(b) }
+    }
+
+    // GIF Trailer
+    out.push(0x3Bu8)
+    out
+}
+
+/// Renders an `SvgTimeline` into a looping animated GIF89a byte vector.
+pub fn svg_timeline_to_gif(
+    tl: SvgTimeline,
+    width: u32,
+    height: u32,
+    fps: u32,
+    loop_count: u16,
+) -> Vec<u8> fails { Error } {
+    if fps == 0u32 {
+        fail .BadValue { name: "fps", reason: "must be >= 1" }
+    }
+    let total = tl.total_duration_ms()
+    if total == 0 {
+        let f = tl.frame_at(0, width, height, true)?
+        return encode_gif([f], [100u32], loop_count)?
+    }
+    let raw_count = (total * fps.to_u64()) / 1000
+    let count = if raw_count < 2 { 2 } else if raw_count > MAX_GIF_FRAMES { MAX_GIF_FRAMES } else { raw_count }
+    let delay_ms = (1000u32 / fps)
+    let clamped_delay = if delay_ms < 20u32 { 20u32 } else { delay_ms }
+
+    let frames: Vec<MediaFrame> = []
+    let delays: Vec<u32> = []
+    for i in 0..count {
+        let t_ms = (i * total) / count
+        frames.push(tl.frame_at(t_ms, width, height, false)?)
+        delays.push(clamped_delay)
+    }
+    encode_gif(frames, delays, loop_count)?
+}
+
+/// Renders an explicit list of `SvgDoc` keyframes into a GIF89a animation.
+pub fn svg_frames_to_gif(
+    docs: Vec<SvgDoc>,
+    delays_ms: Vec<u32>,
+    width: u32,
+    height: u32,
+    loop_count: u16,
+) -> Vec<u8> fails { Error } {
+    if docs.len() == 0 {
+        fail .BadMedia { kind: "gif", reason: "requires at least one SVG document" }
+    }
+    let frames: Vec<MediaFrame> = []
+    for doc in docs {
+        frames.push(doc.render(width, height)?)
+    }
+    encode_gif(frames, delays_ms, loop_count)?
+}

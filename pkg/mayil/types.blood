@@ -128,7 +128,7 @@ pub struct Rect {
 
 /// Design language selected via `MayilContext`.
 @derive(Copy, Eq, Show)
-pub enum Platform { Material, Cupertino }
+pub enum Platform { Material, Cupertino, Stripe, Shadcn, Fluent, Brutalist }
 
 /// Light or dark color scheme.
 @derive(Copy, Eq, Show)

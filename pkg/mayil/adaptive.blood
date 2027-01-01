@@ -1,4 +1,5 @@
-/// Adaptive widget dispatch selecting Material 3 or Cupertino from `ctx.platform`.
+/// Adaptive widget dispatch selecting Material 3, Cupertino, Stripe, Shadcn, Fluent 2,
+/// or Neo-Brutalist from `ctx.platform`.
 namespace mayil
 
 /// Draws a primary or secondary button matching `ctx.platform`.
@@ -11,6 +12,22 @@ pub fn draw_adaptive_button(mut c: Canvas, ctx: MayilContext, rect: Rect, label:
         .Cupertino => {
             let kind = if primary { CupertinoButtonKind.Filled } else { CupertinoButtonKind.Tinted }
             draw_cupertino_button(mut c, ctx, rect, label, kind)
+        }
+        .Stripe => {
+            let kind = if primary { StripeButtonKind.Primary } else { StripeButtonKind.Secondary }
+            draw_stripe_button(mut c, ctx, rect, label, kind)
+        }
+        .Shadcn => {
+            let kind = if primary { ShadcnButtonKind.Default } else { ShadcnButtonKind.Outline }
+            draw_shadcn_button(mut c, ctx, rect, label, kind)
+        }
+        .Fluent => {
+            let kind = if primary { FluentButtonKind.Accent } else { FluentButtonKind.Standard }
+            draw_fluent_button(mut c, ctx, rect, label, kind)
+        }
+        .Brutalist => {
+            let kind = if primary { BrutalistButtonKind.Primary } else { BrutalistButtonKind.Secondary }
+            draw_brutalist_button(mut c, ctx, rect, label, kind)
         }
     }
 }
@@ -26,6 +43,10 @@ pub fn draw_adaptive_card(
     match ctx.platform {
         .Material => draw_m3_card(mut c, ctx, rect, title, subtitle, .Elevated)
         .Cupertino => draw_cupertino_card(mut c, ctx, rect, title, subtitle)
+        .Stripe => draw_stripe_card(mut c, ctx, rect, title, subtitle)
+        .Shadcn => draw_shadcn_card(mut c, ctx, rect, title, subtitle)
+        .Fluent => draw_fluent_card(mut c, ctx, rect, title, subtitle)
+        .Brutalist => draw_brutalist_card(mut c, ctx, rect, title, subtitle)
     }
 }
 
@@ -34,6 +55,10 @@ pub fn draw_adaptive_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bo
     match ctx.platform {
         .Material => draw_m3_switch(mut c, ctx, rect, on, label)
         .Cupertino => draw_cupertino_switch(mut c, ctx, rect, on, label)
+        .Stripe => draw_stripe_switch(mut c, ctx, rect, on, label)
+        .Shadcn => draw_shadcn_switch(mut c, ctx, rect, on, label)
+        .Fluent => draw_fluent_switch(mut c, ctx, rect, on, label)
+        .Brutalist => draw_brutalist_switch(mut c, ctx, rect, on, label)
     }
 }
 
@@ -42,6 +67,10 @@ pub fn draw_adaptive_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value:
     match ctx.platform {
         .Material => draw_m3_slider(mut c, ctx, rect, value, label)
         .Cupertino => draw_cupertino_slider(mut c, ctx, rect, value, label)
+        .Stripe => draw_stripe_slider(mut c, ctx, rect, value, label)
+        .Shadcn => draw_shadcn_slider(mut c, ctx, rect, value, label)
+        .Fluent => draw_fluent_slider(mut c, ctx, rect, value, label)
+        .Brutalist => draw_brutalist_slider(mut c, ctx, rect, value, label)
     }
 }
 
@@ -57,6 +86,10 @@ pub fn draw_adaptive_text_field(
     match ctx.platform {
         .Material => draw_m3_text_field(mut c, ctx, rect, label, value, focused)
         .Cupertino => draw_cupertino_text_field(mut c, ctx, rect, label, value, focused)
+        .Stripe => draw_stripe_text_field(mut c, ctx, rect, label, value, focused)
+        .Shadcn => draw_shadcn_text_field(mut c, ctx, rect, label, value, focused)
+        .Fluent => draw_fluent_text_field(mut c, ctx, rect, label, value, focused)
+        .Brutalist => draw_brutalist_text_field(mut c, ctx, rect, label, value, focused)
     }
 }
 
@@ -78,5 +111,9 @@ pub fn draw_adaptive_nav_bar(
                 draw_cupertino_nav_bar(mut c, ctx, rect, title)
             }
         }
+        .Stripe => draw_stripe_nav_bar(mut c, ctx, rect, items, active)
+        .Shadcn => draw_shadcn_nav_bar(mut c, ctx, rect, items, active)
+        .Fluent => draw_fluent_nav_bar(mut c, ctx, rect, items, active)
+        .Brutalist => draw_brutalist_nav_bar(mut c, ctx, rect, items, active)
     }
 }

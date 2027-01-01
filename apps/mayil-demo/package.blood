@@ -1,7 +1,7 @@
-/// `mayil_demo`: headless showcase renderer and semantic-tree dumper for `mayil`.
+/// `mayil_demo`: headless showcase renderer, SVG Studio/GIF CLI, and semantic-tree dumper for `mayil`.
 Package {
     name: "mayil_demo"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "mayil_demo.main"
     deps: [Dep { name: "mayil" }]
 }

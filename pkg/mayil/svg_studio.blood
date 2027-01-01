@@ -1,0 +1,1833 @@
+/// Pure-Blood SVG Studio for `mayil`: create, parse, edit/modify, morph/animate,
+/// hit-test, and interact with vector SVGs (`caps: []`, zero FFI).
+namespace mayil
+
+// ---------------------------------------------------------------------------
+// Core geometry, style, transform & document types
+// ---------------------------------------------------------------------------
+
+/// 2D floating-point coordinate in SVG viewBox space.
+@derive(Copy, Eq, Show)
+pub struct SvgPoint {
+    pub x: f32
+    pub y: f32
+}
+
+/// Visual paint & stroke properties for an `SvgElem`.
+@derive(Eq, Show)
+pub struct SvgStyle {
+    pub fill: Option<Rgba> = .Some(Rgba { r: 255u8, g: 255u8, b: 255u8, a: 255u8 })
+    pub stroke: Option<Rgba> = .None
+    pub stroke_width: f32 = 0.0f32
+    pub opacity: f32 = 1.0f32
+    pub line_cap: str = "round"
+    pub line_join: str = "round"
+}
+
+/// Affine 2D transform around `(pivot_x, pivot_y)`.
+@derive(Copy, Eq, Show)
+pub struct SvgTransform {
+    pub tx: f32 = 0.0f32
+    pub ty: f32 = 0.0f32
+    pub scale_x: f32 = 1.0f32
+    pub scale_y: f32 = 1.0f32
+    pub rotate_deg: f32 = 0.0f32
+    pub pivot_x: f32 = 0.0f32
+    pub pivot_y: f32 = 0.0f32
+}
+
+/// Supported SVG primitive geometry variants.
+pub enum SvgShape {
+    Rect { x: f32, y: f32, w: f32, h: f32, rx: f32 },
+    Circle { cx: f32, cy: f32, r: f32 },
+    Ellipse { cx: f32, cy: f32, rx: f32, ry: f32 },
+    Line { x1: f32, y1: f32, x2: f32, y2: f32 },
+    Polygon { points: Vec<SvgPoint> },
+    Polyline { points: Vec<SvgPoint> },
+    Path { d: str },
+}
+
+/// Single named vector element inside an `SvgDoc`.
+pub struct SvgElem {
+    pub id: str
+    pub shape: SvgShape
+    pub style: SvgStyle = SvgStyle {}
+    pub transform: SvgTransform = SvgTransform {}
+    pub visible: bool = true
+}
+
+/// Editable pure-Blood SVG document.
+pub struct SvgDoc {
+    pub width: u32
+    pub height: u32
+    pub view_w: f32
+    pub view_h: f32
+    pub bg: Option<Rgba> = .None
+    pub elems: Vec<SvgElem>
+}
+
+// ---------------------------------------------------------------------------
+// Internal numeric & formatting helpers
+// ---------------------------------------------------------------------------
+
+priv const SVG_PI: f64 = 3.141592653589793
+priv const SVG_TWO_PI: f64 = 6.283185307179586
+
+priv fn svg_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn svg_lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+priv fn svg_abs_f32(v: f32) -> f32 {
+    if v < 0.0f32 { -v } else { v }
+}
+
+/// Formats `v` with 2 fixed decimal places (never emits scientific notation).
+priv fn fmt_f32(v: f32) -> str {
+    let neg = v < 0.0f32
+    let mag = if neg { -v.to_f64() } else { v.to_f64() }
+    let scaled = (mag * 100.0 + 0.5).to_i64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let prefix = if neg && scaled > 0 { "-" } else { "" }
+    if frac == 0 {
+        "${prefix}${whole}"
+    } else if frac < 10 {
+        "${prefix}${whole}.0${frac}"
+    } else if frac % 10 == 0 {
+        "${prefix}${whole}.${frac / 10}"
+    } else {
+        "${prefix}${whole}.${frac}"
+    }
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10u8 { '0' + n } else { 'a' + (n - 10u8) }
+}
+
+priv fn fmt_hex_rgb(c: Rgba) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte('#')
+    b.push_byte(hex_nibble(c.r >> 4u8))
+    b.push_byte(hex_nibble(c.r & 15u8))
+    b.push_byte(hex_nibble(c.g >> 4u8))
+    b.push_byte(hex_nibble(c.g & 15u8))
+    b.push_byte(hex_nibble(c.b >> 4u8))
+    b.push_byte(hex_nibble(c.b & 15u8))
+    b.to_str() ?? "#000000"
+}
+
+priv fn svg_escape_xml(s: str) -> str {
+    let src = std.bytes.Bytes.new()
+    src.push_str(s)
+    let v = src.view_of()
+    let out = std.bytes.Bytes.new()
+    for i in 0..v.len() {
+        let ch = v[i]
+        if ch == '&' { out.push_str("&amp;") }
+        else if ch == '"' { out.push_str("&quot;") }
+        else if ch == '<' { out.push_str("&lt;") }
+        else if ch == '>' { out.push_str("&gt;") }
+        else { out.push_byte(ch) }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn clone_points(pts: Vec<SvgPoint>) -> Vec<SvgPoint> {
+    let out: Vec<SvgPoint> = []
+    for p in pts {
+        out.push(SvgPoint { x: p.x, y: p.y })
+    }
+    out
+}
+
+priv fn clone_shape(s: SvgShape) -> SvgShape {
+    match s {
+        .Rect { x, y, w, h, rx } => .Rect { x: x, y: y, w: w, h: h, rx: rx }
+        .Circle { cx, cy, r } => .Circle { cx: cx, cy: cy, r: r }
+        .Ellipse { cx, cy, rx, ry } => .Ellipse { cx: cx, cy: cy, rx: rx, ry: ry }
+        .Line { x1, y1, x2, y2 } => .Line { x1: x1, y1: y1, x2: x2, y2: y2 }
+        .Polygon { points } => .Polygon { points: clone_points(points) }
+        .Polyline { points } => .Polyline { points: clone_points(points) }
+        .Path { d } => .Path { d: d.clone() }
+    }
+}
+
+priv fn clone_style(st: SvgStyle) -> SvgStyle {
+    SvgStyle {
+        fill: st.fill
+        stroke: st.stroke
+        stroke_width: st.stroke_width
+        opacity: st.opacity
+        line_cap: st.line_cap.clone()
+        line_join: st.line_join.clone()
+    }
+}
+
+priv fn clone_elem(el: SvgElem) -> SvgElem {
+    SvgElem {
+        id: el.id.clone()
+        shape: clone_shape(el.shape)
+        style: clone_style(el.style)
+        transform: el.transform
+        visible: el.visible
+    }
+}
+
+priv fn is_identity_transform(t: SvgTransform) -> bool {
+    svg_abs_f32(t.tx) < 0.001f32
+        && svg_abs_f32(t.ty) < 0.001f32
+        && svg_abs_f32(t.scale_x - 1.0f32) < 0.001f32
+        && svg_abs_f32(t.scale_y - 1.0f32) < 0.001f32
+        && svg_abs_f32(t.rotate_deg) < 0.001f32
+}
+
+priv fn apply_transform_point(p: SvgPoint, t: SvgTransform) -> SvgPoint {
+    let lx = (p.x - t.pivot_x) * t.scale_x
+    let ly = (p.y - t.pivot_y) * t.scale_y
+    if svg_abs_f32(t.rotate_deg) < 0.001f32 {
+        return SvgPoint { x: t.pivot_x + lx + t.tx, y: t.pivot_y + ly + t.ty }
+    }
+    let rad = t.rotate_deg.to_f64() * (SVG_PI / 180.0)
+    let cs = std.f64.cos(rad)
+    let sn = std.f64.sin(rad)
+    let rx = lx.to_f64() * cs - ly.to_f64() * sn
+    let ry = lx.to_f64() * sn + ly.to_f64() * cs
+    SvgPoint {
+        x: t.pivot_x + rx.to_f32() + t.tx
+        y: t.pivot_y + ry.to_f32() + t.ty
+    }
+}
+
+priv fn inverse_transform_point(p: SvgPoint, t: SvgTransform) -> SvgPoint {
+    let ux = p.x - t.tx - t.pivot_x
+    let uy = p.y - t.ty - t.pivot_y
+    let rx = ux.to_f64()
+    let ry = uy.to_f64()
+    if svg_abs_f32(t.rotate_deg) >= 0.001f32 {
+        let rad = -t.rotate_deg.to_f64() * (SVG_PI / 180.0)
+        let cs = std.f64.cos(rad)
+        let sn = std.f64.sin(rad)
+        rx = ux.to_f64() * cs - uy.to_f64() * sn
+        ry = ux.to_f64() * sn + uy.to_f64() * cs
+    }
+    let sx = if svg_abs_f32(t.scale_x) < 0.0001f32 { 1.0f32 } else { t.scale_x }
+    let sy = if svg_abs_f32(t.scale_y) < 0.0001f32 { 1.0f32 } else { t.scale_y }
+    SvgPoint {
+        x: t.pivot_x + (rx.to_f32() / sx)
+        y: t.pivot_y + (ry.to_f32() / sy)
+    }
+}
+
+priv fn bake_shape_transform(shape: SvgShape, t: SvgTransform) -> SvgShape {
+    if is_identity_transform(t) { return clone_shape(shape) }
+    let rotated = svg_abs_f32(t.rotate_deg) >= 0.001f32
+    match shape {
+        .Rect { x, y, w, h, rx } => {
+            if !rotated && t.scale_x > 0.0f32 && t.scale_y > 0.0f32 {
+                let p0 = apply_transform_point(SvgPoint { x: x, y: y }, t)
+                .Rect {
+                    x: p0.x
+                    y: p0.y
+                    w: w * t.scale_x
+                    h: h * t.scale_y
+                    rx: rx * ((t.scale_x + t.scale_y) * 0.5f32)
+                }
+            } else {
+                let ring = shape_to_ring(shape, 32u32)
+                let pts: Vec<SvgPoint> = []
+                for p in ring { pts.push(apply_transform_point(p, t)) }
+                .Polygon { points: pts }
+            }
+        }
+        .Circle { cx, cy, r } => {
+            let uniform = svg_abs_f32(svg_abs_f32(t.scale_x) - svg_abs_f32(t.scale_y)) < 0.001f32
+            if uniform {
+                let nc = apply_transform_point(SvgPoint { x: cx, y: cy }, t)
+                .Circle { cx: nc.x, cy: nc.y, r: r * svg_abs_f32(t.scale_x) }
+            } else if !rotated {
+                let nc = apply_transform_point(SvgPoint { x: cx, y: cy }, t)
+                .Ellipse { cx: nc.x, cy: nc.y, rx: r * svg_abs_f32(t.scale_x), ry: r * svg_abs_f32(t.scale_y) }
+            } else {
+                let ring = shape_to_ring(shape, 40u32)
+                let pts: Vec<SvgPoint> = []
+                for p in ring { pts.push(apply_transform_point(p, t)) }
+                .Polygon { points: pts }
+            }
+        }
+        .Ellipse { cx, cy, rx, ry } => {
+            if !rotated {
+                let nc = apply_transform_point(SvgPoint { x: cx, y: cy }, t)
+                .Ellipse { cx: nc.x, cy: nc.y, rx: rx * svg_abs_f32(t.scale_x), ry: ry * svg_abs_f32(t.scale_y) }
+            } else {
+                let ring = shape_to_ring(shape, 40u32)
+                let pts: Vec<SvgPoint> = []
+                for p in ring { pts.push(apply_transform_point(p, t)) }
+                .Polygon { points: pts }
+            }
+        }
+        .Line { x1, y1, x2, y2 } => {
+            let p1 = apply_transform_point(SvgPoint { x: x1, y: y1 }, t)
+            let p2 = apply_transform_point(SvgPoint { x: x2, y: y2 }, t)
+            .Line { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }
+        }
+        .Polygon { points } => {
+            let pts: Vec<SvgPoint> = []
+            for p in points { pts.push(apply_transform_point(p, t)) }
+            .Polygon { points: pts }
+        }
+        .Polyline { points } => {
+            let pts: Vec<SvgPoint> = []
+            for p in points { pts.push(apply_transform_point(p, t)) }
+            .Polyline { points: pts }
+        }
+        .Path { d } => .Path { d: d.clone() }
+    }
+}
+
+priv fn shape_center(shape: SvgShape) -> SvgPoint {
+    match shape {
+        .Rect { x, y, w, h, rx: _ } => SvgPoint { x: x + w * 0.5f32, y: y + h * 0.5f32 }
+        .Circle { cx, cy, r: _ } => SvgPoint { x: cx, y: cy }
+        .Ellipse { cx, cy, rx: _, ry: _ } => SvgPoint { x: cx, y: cy }
+        .Line { x1, y1, x2, y2 } => SvgPoint { x: (x1 + x2) * 0.5f32, y: (y1 + y2) * 0.5f32 }
+        .Polygon { points } => {
+            if points.len() == 0 { return SvgPoint { x: 0.0f32, y: 0.0f32 } }
+            let sx = 0.0f32
+            let sy = 0.0f32
+            for p in points { sx += p.x; sy += p.y }
+            let inv = 1.0f32 / points.len().to_f32()
+            SvgPoint { x: sx * inv, y: sy * inv }
+        }
+        .Polyline { points } => {
+            if points.len() == 0 { return SvgPoint { x: 0.0f32, y: 0.0f32 } }
+            let sx = 0.0f32
+            let sy = 0.0f32
+            for p in points { sx += p.x; sy += p.y }
+            let inv = 1.0f32 / points.len().to_f32()
+            SvgPoint { x: sx * inv, y: sy * inv }
+        }
+        .Path { d: _ } => SvgPoint { x: 0.0f32, y: 0.0f32 }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Constructors & builder methods
+// ---------------------------------------------------------------------------
+
+/// Creates a new empty `SvgDoc` with matching pixel size and viewBox.
+pub fn SvgDoc.new(width: u32, height: u32, bg: Option<Rgba>) -> SvgDoc {
+    let vw = if width == 0u32 { 100.0f32 } else { width.to_f32() }
+    let vh = if height == 0u32 { 100.0f32 } else { height.to_f32() }
+    SvgDoc { width: width, height: height, view_w: vw, view_h: vh, bg: bg, elems: [] }
+}
+
+/// Deep-clones an `SvgDoc`.
+pub fn SvgDoc.clone_doc(doc: SvgDoc) -> SvgDoc {
+    let elems: Vec<SvgElem> = []
+    for el in doc.elems { elems.push(clone_elem(el)) }
+    SvgDoc {
+        width: doc.width
+        height: doc.height
+        view_w: doc.view_w
+        view_h: doc.view_h
+        bg: doc.bg
+        elems: elems
+    }
+}
+
+/// Appends an `SvgElem` to the document.
+pub fn SvgDoc.add(mut doc: SvgDoc, elem: SvgElem) {
+    doc.elems.push(clone_elem(elem))
+}
+
+/// Appends a rectangle element with optional corner radius.
+pub fn SvgDoc.add_rect(
+    mut doc: SvgDoc,
+    id: str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rx: f32,
+    style: SvgStyle,
+) {
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: .Rect { x: x, y: y, w: w, h: h, rx: rx }
+        style: clone_style(style)
+        transform: SvgTransform { pivot_x: x + w * 0.5f32, pivot_y: y + h * 0.5f32 }
+        visible: true
+    })
+}
+
+/// Appends a circle element.
+pub fn SvgDoc.add_circle(mut doc: SvgDoc, id: str, cx: f32, cy: f32, r: f32, style: SvgStyle) {
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: .Circle { cx: cx, cy: cy, r: r }
+        style: clone_style(style)
+        transform: SvgTransform { pivot_x: cx, pivot_y: cy }
+        visible: true
+    })
+}
+
+/// Appends an ellipse element.
+pub fn SvgDoc.add_ellipse(mut doc: SvgDoc, id: str, cx: f32, cy: f32, rx: f32, ry: f32, style: SvgStyle) {
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: .Ellipse { cx: cx, cy: cy, rx: rx, ry: ry }
+        style: clone_style(style)
+        transform: SvgTransform { pivot_x: cx, pivot_y: cy }
+        visible: true
+    })
+}
+
+/// Appends a line segment element.
+pub fn SvgDoc.add_line(mut doc: SvgDoc, id: str, x1: f32, y1: f32, x2: f32, y2: f32, style: SvgStyle) {
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: .Line { x1: x1, y1: y1, x2: x2, y2: y2 }
+        style: clone_style(style)
+        transform: SvgTransform { pivot_x: (x1 + x2) * 0.5f32, pivot_y: (y1 + y2) * 0.5f32 }
+        visible: true
+    })
+}
+
+/// Appends a closed polygon element.
+pub fn SvgDoc.add_polygon(mut doc: SvgDoc, id: str, points: Vec<SvgPoint>, style: SvgStyle) {
+    let sh = SvgShape.Polygon { points: clone_points(points) }
+    let c = shape_center(sh)
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: sh
+        style: clone_style(style)
+        transform: SvgTransform { pivot_x: c.x, pivot_y: c.y }
+        visible: true
+    })
+}
+
+/// Appends an open polyline element.
+pub fn SvgDoc.add_polyline(mut doc: SvgDoc, id: str, points: Vec<SvgPoint>, style: SvgStyle) {
+    let sh = SvgShape.Polyline { points: clone_points(points) }
+    let c = shape_center(sh)
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: sh
+        style: clone_style(style)
+        transform: SvgTransform { pivot_x: c.x, pivot_y: c.y }
+        visible: true
+    })
+}
+
+/// Appends a raw SVG `<path>` element.
+pub fn SvgDoc.add_path(mut doc: SvgDoc, id: str, d: str, style: SvgStyle) {
+    doc.elems.push(SvgElem {
+        id: id.clone()
+        shape: .Path { d: d.clone() }
+        style: clone_style(style)
+        transform: SvgTransform {}
+        visible: true
+    })
+}
+
+/// Builds vertices for a regular `sides`-gon centered at `(cx, cy)`.
+pub fn regular_polygon_points(cx: f32, cy: f32, radius: f32, sides: u32, start_deg: f32) -> Vec<SvgPoint> {
+    let n = if sides < 3u32 { 3u32 } else { sides }
+    let pts: Vec<SvgPoint> = []
+    let base = start_deg.to_f64() * (SVG_PI / 180.0)
+    for i in 0..n {
+        let ang = base + (i.to_f64() / n.to_f64()) * SVG_TWO_PI
+        pts.push(SvgPoint {
+            x: cx + (std.f64.cos(ang) * radius.to_f64()).to_f32()
+            y: cy + (std.f64.sin(ang) * radius.to_f64()).to_f32()
+        })
+    }
+    pts
+}
+
+/// Appends a regular polygon (triangle, pentagon, hexagon, etc.).
+pub fn SvgDoc.add_regular_polygon(
+    mut doc: SvgDoc,
+    id: str,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    sides: u32,
+    start_deg: f32,
+    style: SvgStyle,
+) {
+    let pts = regular_polygon_points(cx, cy, radius, sides, start_deg)
+    doc.add_polygon(id, pts, style)
+}
+
+/// Builds vertices for a star/sparkle centered at `(cx, cy)`.
+pub fn star_points(cx: f32, cy: f32, outer_r: f32, inner_r: f32, points: u32, start_deg: f32) -> Vec<SvgPoint> {
+    let n = if points < 3u32 { 3u32 } else { points }
+    let total = n * 2u32
+    let pts: Vec<SvgPoint> = []
+    let base = start_deg.to_f64() * (SVG_PI / 180.0)
+    for i in 0..total {
+        let r = if i % 2u32 == 0u32 { outer_r } else { inner_r }
+        let ang = base + (i.to_f64() / total.to_f64()) * SVG_TWO_PI
+        pts.push(SvgPoint {
+            x: cx + (std.f64.cos(ang) * r.to_f64()).to_f32()
+            y: cy + (std.f64.sin(ang) * r.to_f64()).to_f32()
+        })
+    }
+    pts
+}
+
+/// Appends a star or sparkle polygon (e.g., 4-point AI sparkle or 5-point star).
+pub fn SvgDoc.add_star(
+    mut doc: SvgDoc,
+    id: str,
+    cx: f32,
+    cy: f32,
+    outer_r: f32,
+    inner_r: f32,
+    points: u32,
+    start_deg: f32,
+    style: SvgStyle,
+) {
+    let pts = star_points(cx, cy, outer_r, inner_r, points, start_deg)
+    doc.add_polygon(id, pts, style)
+}
+
+// ---------------------------------------------------------------------------
+// Edit & modify API
+// ---------------------------------------------------------------------------
+
+/// Returns the index of the element with exact `id`, if present.
+pub fn SvgDoc.find_index(doc: SvgDoc, id: str) -> Option<u64> {
+    for i in 0..doc.elems.len() {
+        if doc.elems[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// Updates the fill color of element `id`. Returns `true` if found.
+pub fn SvgDoc.set_fill(mut doc: SvgDoc, id: str, fill: Option<Rgba>) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].style.fill = fill
+    true
+}
+
+/// Updates the stroke color and width of element `id`. Returns `true` if found.
+pub fn SvgDoc.set_stroke(mut doc: SvgDoc, id: str, stroke: Option<Rgba>, width: f32) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].style.stroke = stroke
+    doc.elems[i].style.stroke_width = if width < 0.0f32 { 0.0f32 } else { width }
+    true
+}
+
+/// Updates the element opacity clamped to `0.0..=1.0`. Returns `true` if found.
+pub fn SvgDoc.set_opacity(mut doc: SvgDoc, id: str, opacity: f32) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].style.opacity = svg_clamp_f32(opacity, 0.0f32, 1.0f32)
+    true
+}
+
+/// Shows or hides element `id`. Returns `true` if found.
+pub fn SvgDoc.set_visible(mut doc: SvgDoc, id: str, visible: bool) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].visible = visible
+    true
+}
+
+/// Adds `(dx, dy)` translation to element `id`. Returns `true` if found.
+pub fn SvgDoc.translate(mut doc: SvgDoc, id: str, dx: f32, dy: f32) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].transform.tx += dx
+    doc.elems[i].transform.ty += dy
+    true
+}
+
+/// Multiplies scale of element `id` by `(sx, sy)`. Returns `true` if found.
+pub fn SvgDoc.scale(mut doc: SvgDoc, id: str, sx: f32, sy: f32) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].transform.scale_x *= sx
+    doc.elems[i].transform.scale_y *= sy
+    true
+}
+
+/// Adds `deg` degrees of rotation around `(pivot_x, pivot_y)` to element `id`.
+pub fn SvgDoc.rotate(mut doc: SvgDoc, id: str, deg: f32, pivot_x: f32, pivot_y: f32) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].transform.rotate_deg += deg
+    doc.elems[i].transform.pivot_x = pivot_x
+    doc.elems[i].transform.pivot_y = pivot_y
+    true
+}
+
+/// Replaces the shape geometry of element `id`. Returns `true` if found.
+pub fn SvgDoc.set_shape(mut doc: SvgDoc, id: str, shape: SvgShape) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    doc.elems[i].shape = clone_shape(shape)
+    true
+}
+
+/// Removes element `id` from the document. Returns `true` if removed.
+pub fn SvgDoc.remove(mut doc: SvgDoc, id: str) -> bool {
+    let .Some(i) = doc.find_index(id) else { return false }
+    let next: Vec<SvgElem> = []
+    for k in 0..doc.elems.len() {
+        if k != i { next.push(clone_elem(doc.elems[k])) }
+    }
+    doc.elems = next
+    true
+}
+
+priv fn same_rgb(a: Rgba, b: Rgba) -> bool {
+    a.r == b.r && a.g == b.g && a.b == b.b
+}
+
+/// Replaces matching RGB fills and strokes across the document; returns count of replacements.
+pub fn SvgDoc.recolor_all(mut doc: SvgDoc, from: Rgba, to: Rgba) -> u32 {
+    let count: u32 = 0u32
+    for i in 0..doc.elems.len() {
+        if doc.elems[i].style.fill is .Some(f) {
+            if same_rgb(f, from) {
+                doc.elems[i].style.fill = .Some(Rgba.with_alpha(to, f.a))
+                count += 1u32
+            }
+        }
+        if doc.elems[i].style.stroke is .Some(s) {
+            if same_rgb(s, from) {
+                doc.elems[i].style.stroke = .Some(Rgba.with_alpha(to, s.a))
+                count += 1u32
+            }
+        }
+    }
+    count
+}
+
+// ---------------------------------------------------------------------------
+// Serialization & rendering
+// ---------------------------------------------------------------------------
+
+priv fn push_points_attr(mut out: std.bytes.Bytes, points: Vec<SvgPoint>) {
+    for i in 0..points.len() {
+        if i > 0 { out.push_byte(' ') }
+        out.push_str("${fmt_f32(points[i].x)},${fmt_f32(points[i].y)}")
+    }
+}
+
+priv fn push_style_attrs(mut out: std.bytes.Bytes, st: SvgStyle) {
+    match st.fill {
+        .Some(f) => {
+            out.push_str(" fill=\"${fmt_hex_rgb(f)}\"")
+            if f.a < 255u8 {
+                let fo = f.a.to_f32() / 255.0f32
+                out.push_str(" fill-opacity=\"${fmt_f32(fo)}\"")
+            }
+        }
+        .None => out.push_str(" fill=\"none\"")
+    }
+    if st.stroke is .Some(s) && st.stroke_width > 0.0f32 {
+        out.push_str(" stroke=\"${fmt_hex_rgb(s)}\" stroke-width=\"${fmt_f32(st.stroke_width)}\"")
+        if s.a < 255u8 {
+            let so = s.a.to_f32() / 255.0f32
+            out.push_str(" stroke-opacity=\"${fmt_f32(so)}\"")
+        }
+        if st.line_cap.len() > 0 {
+            out.push_str(" stroke-linecap=\"${st.line_cap}\"")
+        }
+        if st.line_join.len() > 0 {
+            out.push_str(" stroke-linejoin=\"${st.line_join}\"")
+        }
+    }
+    if st.opacity < 0.999f32 {
+        out.push_str(" opacity=\"${fmt_f32(svg_clamp_f32(st.opacity, 0.0f32, 1.0f32))}\"")
+    }
+}
+
+priv fn push_transform_attr(mut out: std.bytes.Bytes, t: SvgTransform) {
+    if is_identity_transform(t) { return }
+    out.push_str(" transform=\"")
+    let wrote = false
+    if svg_abs_f32(t.tx) >= 0.001f32 || svg_abs_f32(t.ty) >= 0.001f32 {
+        out.push_str("translate(${fmt_f32(t.tx)} ${fmt_f32(t.ty)})")
+        wrote = true
+    }
+    if svg_abs_f32(t.rotate_deg) >= 0.001f32 {
+        if wrote { out.push_byte(' ') }
+        out.push_str("rotate(${fmt_f32(t.rotate_deg)} ${fmt_f32(t.pivot_x)} ${fmt_f32(t.pivot_y)})")
+        wrote = true
+    }
+    if svg_abs_f32(t.scale_x - 1.0f32) >= 0.001f32 || svg_abs_f32(t.scale_y - 1.0f32) >= 0.001f32 {
+        if wrote { out.push_byte(' ') }
+        out.push_str("translate(${fmt_f32(t.pivot_x)} ${fmt_f32(t.pivot_y)}) scale(${fmt_f32(t.scale_x)} ${fmt_f32(t.scale_y)}) translate(${fmt_f32(-t.pivot_x)} ${fmt_f32(-t.pivot_y)})")
+    }
+    out.push_byte('"')
+}
+
+priv fn serialize_svg(doc: SvgDoc, bake_transforms: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${doc.width}\" height=\"${doc.height}\" viewBox=\"0 0 ${fmt_f32(doc.view_w)} ${fmt_f32(doc.view_h)}\">\n")
+    if doc.bg is .Some(bg) {
+        out.push_str("  <rect id=\"__bg\" x=\"0\" y=\"0\" width=\"${fmt_f32(doc.view_w)}\" height=\"${fmt_f32(doc.view_h)}\" fill=\"${fmt_hex_rgb(bg)}\"")
+        if bg.a < 255u8 {
+            out.push_str(" fill-opacity=\"${fmt_f32(bg.a.to_f32() / 255.0f32)}\"")
+        }
+        out.push_str("/>\n")
+    }
+    for el in doc.elems {
+        if !el.visible { continue }
+        let sh = if bake_transforms { bake_shape_transform(el.shape, el.transform) } else { clone_shape(el.shape) }
+        out.push_str("  ")
+        match sh {
+            .Rect { x, y, w, h, rx } => {
+                out.push_str("<rect id=\"${svg_escape_xml(el.id)}\" x=\"${fmt_f32(x)}\" y=\"${fmt_f32(y)}\" width=\"${fmt_f32(w)}\" height=\"${fmt_f32(h)}\"")
+                if rx > 0.0f32 { out.push_str(" rx=\"${fmt_f32(rx)}\"") }
+            }
+            .Circle { cx, cy, r } => {
+                out.push_str("<circle id=\"${svg_escape_xml(el.id)}\" cx=\"${fmt_f32(cx)}\" cy=\"${fmt_f32(cy)}\" r=\"${fmt_f32(r)}\"")
+            }
+            .Ellipse { cx, cy, rx, ry } => {
+                out.push_str("<ellipse id=\"${svg_escape_xml(el.id)}\" cx=\"${fmt_f32(cx)}\" cy=\"${fmt_f32(cy)}\" rx=\"${fmt_f32(rx)}\" ry=\"${fmt_f32(ry)}\"")
+            }
+            .Line { x1, y1, x2, y2 } => {
+                out.push_str("<line id=\"${svg_escape_xml(el.id)}\" x1=\"${fmt_f32(x1)}\" y1=\"${fmt_f32(y1)}\" x2=\"${fmt_f32(x2)}\" y2=\"${fmt_f32(y2)}\"")
+            }
+            .Polygon { points } => {
+                out.push_str("<polygon id=\"${svg_escape_xml(el.id)}\" points=\"")
+                push_points_attr(mut out, points)
+                out.push_str("\"")
+            }
+            .Polyline { points } => {
+                out.push_str("<polyline id=\"${svg_escape_xml(el.id)}\" points=\"")
+                push_points_attr(mut out, points)
+                out.push_str("\"")
+            }
+            .Path { d } => {
+                out.push_str("<path id=\"${svg_escape_xml(el.id)}\" d=\"${svg_escape_xml(d)}\"")
+            }
+        }
+        push_style_attrs(mut out, el.style)
+        if !bake_transforms {
+            push_transform_attr(mut out, el.transform)
+        }
+        out.push_str("/>\n")
+    }
+    out.push_str("</svg>\n")
+    out.to_str() ?? ""
+}
+
+/// Serializes `doc` to clean human-readable SVG 1.1 XML.
+pub fn SvgDoc.to_svg(doc: SvgDoc) -> str {
+    serialize_svg(doc, false)
+}
+
+/// Serializes `doc` with all `SvgTransform`s baked directly into coordinates
+/// (converts rotated rects/ellipses to polygons) for exact pure-Blood `pkg/svg` rendering.
+pub fn SvgDoc.to_svg_baked(doc: SvgDoc) -> str {
+    serialize_svg(doc, true)
+}
+
+/// Rasterizes `doc` at `width x height` RGBA8 using `to_svg_baked` + `render_svg`.
+pub fn SvgDoc.render(doc: SvgDoc, width: u32, height: u32) -> MediaFrame fails { Error } {
+    let xml = doc.to_svg_baked()
+    let b = std.bytes.Bytes.new()
+    b.push_str(xml)
+    render_svg(b.view_of(), width, height, .None)?
+}
+
+// ---------------------------------------------------------------------------
+// Minimal pure-Blood SVG parser
+// ---------------------------------------------------------------------------
+
+priv struct AttrPair {
+    key: str
+    val: str
+}
+
+priv fn is_svg_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn slice_bytes(v: [u8], start: u64, end: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    let s = if start > v.len() { v.len() } else { start }
+    let e = if end > v.len() { v.len() } else { end }
+    for i in s..e { b.push_byte(v[i]) }
+    b.to_str() ?? ""
+}
+
+priv fn parse_tag_attrs(v: [u8], start: u64, end: u64) -> Vec<AttrPair> {
+    let attrs: Vec<AttrPair> = []
+    let i = start
+    while i < end {
+        while i < end && (is_svg_ws(v[i]) || v[i] == '/') { i += 1 }
+        if i >= end { break }
+        let ks = i
+        while i < end && !is_svg_ws(v[i]) && v[i] != '=' && v[i] != '/' && v[i] != '>' { i += 1 }
+        let ke = i
+        while i < end && is_svg_ws(v[i]) { i += 1 }
+        if i >= end || v[i] != '=' { continue }
+        i += 1
+        while i < end && is_svg_ws(v[i]) { i += 1 }
+        if i >= end { break }
+        let val = ""
+        if v[i] == '"' || v[i] == '\'' {
+            let quote = v[i]
+            i += 1
+            let vs = i
+            while i < end && v[i] != quote { i += 1 }
+            val = slice_bytes(v, vs, i)
+            if i < end { i += 1 }
+        } else {
+            let vs = i
+            while i < end && !is_svg_ws(v[i]) && v[i] != '>' { i += 1 }
+            val = slice_bytes(v, vs, i)
+        }
+        if ke > ks {
+            attrs.push(AttrPair { key: slice_bytes(v, ks, ke), val: val })
+        }
+    }
+    attrs
+}
+
+priv fn find_attr(attrs: Vec<AttrPair>, key: str) -> Option<str> {
+    for a in attrs {
+        if a.key == key { return .Some(a.val.clone()) }
+    }
+    .None
+}
+
+priv fn parse_f32_safe(text: str, fallback: f32) -> f32 {
+    let trimmed = text.trim()
+    if trimmed.len() == 0 { return fallback }
+    // Strip optional trailing "px".
+    let clean = if trimmed.ends_with("px") {
+        let b = std.bytes.Bytes.new()
+        b.push_str(trimmed)
+        slice_bytes(b.view_of(), 0, b.len() - 2)
+    } else {
+        trimmed
+    }
+    let parsed = try std.num.parse_f64(clean)
+    match parsed {
+        .Ok(val) => val.to_f32()
+        .Err(_) => fallback
+    }
+}
+
+priv fn parse_points_attr(text: str) -> Vec<SvgPoint> {
+    let b = std.bytes.Bytes.new()
+    b.push_str(text)
+    let v = b.view_of()
+    let nums: Vec<f32> = []
+    let i: u64 = 0
+    while i < v.len() {
+        while i < v.len() && (is_svg_ws(v[i]) || v[i] == ',') { i += 1 }
+        if i >= v.len() { break }
+        let s = i
+        while i < v.len() && !is_svg_ws(v[i]) && v[i] != ',' { i += 1 }
+        if i > s {
+            let tok = slice_bytes(v, s, i)
+            nums.push(parse_f32_safe(tok, 0.0f32))
+        }
+    }
+    let pts: Vec<SvgPoint> = []
+    let idx: u64 = 0
+    while idx + 1 < nums.len() {
+        pts.push(SvgPoint { x: nums[idx], y: nums[idx + 1] })
+        idx += 2
+    }
+    pts
+}
+
+priv fn parse_paint(text: str) -> Option<Rgba> {
+    let t = text.trim()
+    if t.len() == 0 || t == "none" || t == "transparent" { return .None }
+    let parsed = try Rgba.parse(t)
+    match parsed {
+        .Ok(c) => .Some(c)
+        .Err(_) => .None
+    }
+}
+
+priv fn parse_elem_style(attrs: Vec<AttrPair>) -> SvgStyle {
+    let st = SvgStyle {}
+    if find_attr(attrs, "fill") is .Some(f) {
+        st.fill = parse_paint(f)
+    }
+    if find_attr(attrs, "stroke") is .Some(s) {
+        st.stroke = parse_paint(s)
+        if st.stroke is .Some(_) && st.stroke_width <= 0.0f32 {
+            st.stroke_width = 1.0f32
+        }
+    }
+    if find_attr(attrs, "stroke-width") is .Some(sw) {
+        st.stroke_width = parse_f32_safe(sw, st.stroke_width)
+    }
+    if find_attr(attrs, "opacity") is .Some(op) {
+        st.opacity = svg_clamp_f32(parse_f32_safe(op, 1.0f32), 0.0f32, 1.0f32)
+    }
+    if find_attr(attrs, "fill-opacity") is .Some(fo) {
+        let a = (svg_clamp_f32(parse_f32_safe(fo, 1.0f32), 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+        if st.fill is .Some(fc) { st.fill = .Some(Rgba.with_alpha(fc, a)) }
+    }
+    if find_attr(attrs, "stroke-opacity") is .Some(so) {
+        let a = (svg_clamp_f32(parse_f32_safe(so, 1.0f32), 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+        if st.stroke is .Some(sc) { st.stroke = .Some(Rgba.with_alpha(sc, a)) }
+    }
+    if find_attr(attrs, "stroke-linecap") is .Some(lc) {
+        st.line_cap = lc
+    }
+    if find_attr(attrs, "stroke-linejoin") is .Some(lj) {
+        st.line_join = lj
+    }
+    st
+}
+
+/// Parses an SVG XML string into an editable `SvgDoc`.
+/// Supports `<svg>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polygon>`, `<polyline>`, and `<path>`.
+pub fn SvgDoc.parse(svg_markup: str) -> SvgDoc fails { Error } {
+    let b = std.bytes.Bytes.new()
+    b.push_str(svg_markup)
+    let v = b.view_of()
+    let doc = SvgDoc.new(100u32, 100u32, .None)
+    let saw_svg = false
+    let auto_idx: u64 = 0
+
+    let i: u64 = 0
+    while i < v.len() {
+        if v[i] != '<' { i += 1; continue }
+        if i + 1 >= v.len() { break }
+        // Skip comments and closing tags.
+        if v[i + 1] == '/' || v[i + 1] == '?' || v[i + 1] == '!' {
+            while i < v.len() && v[i] != '>' { i += 1 }
+            i += 1
+            continue
+        }
+        i += 1
+        let ns = i
+        while i < v.len() && !is_svg_ws(v[i]) && v[i] != '/' && v[i] != '>' { i += 1 }
+        let tag = slice_bytes(v, ns, i)
+        let attr_start = i
+        while i < v.len() && v[i] != '>' { i += 1 }
+        let attr_end = i
+        if i < v.len() { i += 1 }
+
+        let attrs = parse_tag_attrs(v, attr_start, attr_end)
+        if tag == "svg" {
+            saw_svg = true
+            let w_f = if find_attr(attrs, "width") is .Some(ws) { parse_f32_safe(ws, 0.0f32) } else { 0.0f32 }
+            let h_f = if find_attr(attrs, "height") is .Some(hs) { parse_f32_safe(hs, 0.0f32) } else { 0.0f32 }
+            if find_attr(attrs, "viewBox") is .Some(vb) {
+                let vb_pts = parse_points_attr(vb)
+                if vb_pts.len() >= 2 {
+                    doc.view_w = if vb_pts[1].x > 0.0f32 { vb_pts[1].x } else { 100.0f32 }
+                    doc.view_h = if vb_pts[1].y > 0.0f32 { vb_pts[1].y } else { 100.0f32 }
+                }
+            } else {
+                if w_f > 0.0f32 { doc.view_w = w_f }
+                if h_f > 0.0f32 { doc.view_h = h_f }
+            }
+            doc.width = if w_f > 0.0f32 { (w_f + 0.5f32).to_u32() } else { (doc.view_w + 0.5f32).to_u32() }
+            doc.height = if h_f > 0.0f32 { (h_f + 0.5f32).to_u32() } else { (doc.view_h + 0.5f32).to_u32() }
+            continue
+        }
+
+        let elem_id = match find_attr(attrs, "id") {
+            .Some(raw_id) => if raw_id.len() > 0 { raw_id } else { "elem-$auto_idx" }
+            .None => "elem-$auto_idx"
+        }
+        let style = parse_elem_style(attrs)
+
+        if tag == "rect" {
+            let x = if find_attr(attrs, "x") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let y = if find_attr(attrs, "y") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let w = if find_attr(attrs, "width") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let h = if find_attr(attrs, "height") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let rx = if find_attr(attrs, "rx") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            if elem_id == "__bg" && style.fill is .Some(bgc) && doc.elems.len() == 0 {
+                doc.bg = .Some(bgc)
+            } else {
+                doc.add_rect(elem_id, x, y, w, h, rx, style)
+                auto_idx += 1
+            }
+        } else if tag == "circle" {
+            let cx = if find_attr(attrs, "cx") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let cy = if find_attr(attrs, "cy") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let r = if find_attr(attrs, "r") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            doc.add_circle(elem_id, cx, cy, r, style)
+            auto_idx += 1
+        } else if tag == "ellipse" {
+            let cx = if find_attr(attrs, "cx") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let cy = if find_attr(attrs, "cy") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let rx = if find_attr(attrs, "rx") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let ry = if find_attr(attrs, "ry") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            doc.add_ellipse(elem_id, cx, cy, rx, ry, style)
+            auto_idx += 1
+        } else if tag == "line" {
+            let x1 = if find_attr(attrs, "x1") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let y1 = if find_attr(attrs, "y1") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let x2 = if find_attr(attrs, "x2") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            let y2 = if find_attr(attrs, "y2") is .Some(s) { parse_f32_safe(s, 0.0f32) } else { 0.0f32 }
+            doc.add_line(elem_id, x1, y1, x2, y2, style)
+            auto_idx += 1
+        } else if tag == "polygon" {
+            if find_attr(attrs, "points") is .Some(ps) {
+                doc.add_polygon(elem_id, parse_points_attr(ps), style)
+                auto_idx += 1
+            }
+        } else if tag == "polyline" {
+            if find_attr(attrs, "points") is .Some(ps) {
+                doc.add_polyline(elem_id, parse_points_attr(ps), style)
+                auto_idx += 1
+            }
+        } else if tag == "path" {
+            if find_attr(attrs, "d") is .Some(d) {
+                doc.add_path(elem_id, d, style)
+                auto_idx += 1
+            }
+        }
+    }
+
+    if !saw_svg {
+        fail .BadMedia { kind: "svg", reason: "missing <svg> root tag" }
+    }
+    doc
+}
+
+// ---------------------------------------------------------------------------
+// Easing, shape resampling, morphing & timelines
+// ---------------------------------------------------------------------------
+
+/// Easing curves for SVG morphing and timeline interpolation.
+@derive(Copy, Eq, Show)
+pub enum SvgEasing { Linear, EaseInOut, EaseOutCubic, Spring }
+
+/// Evaluates `easing` at normalized progress `t` clamped to `0.0..=1.0`.
+pub fn apply_easing(easing: SvgEasing, t: f32) -> f32 {
+    let x = svg_clamp_f32(t, 0.0f32, 1.0f32)
+    match easing {
+        .Linear => x
+        .EaseInOut => {
+            if x < 0.5f32 {
+                2.0f32 * x * x
+            } else {
+                1.0f32 - ((-2.0f32 * x + 2.0f32) * (-2.0f32 * x + 2.0f32)) * 0.5f32
+            }
+        }
+        .EaseOutCubic => {
+            let inv = 1.0f32 - x
+            1.0f32 - inv * inv * inv
+        }
+        .Spring => {
+            let xf = x.to_f64()
+            let damped = 1.0 - std.f64.exp(-6.0 * xf) * std.f64.cos(10.0 * xf)
+            svg_clamp_f32(damped.to_f32(), 0.0f32, 1.08f32)
+        }
+    }
+}
+
+priv fn resample_closed_polygon(src: Vec<SvgPoint>, samples: u32) -> Vec<SvgPoint> {
+    let n = src.len()
+    let target = if samples < 3u32 { 3u32 } else { samples }
+    let out: Vec<SvgPoint> = []
+    if n == 0 {
+        for _ in 0..target { out.push(SvgPoint { x: 0.0f32, y: 0.0f32 }) }
+        return out
+    }
+    if n == 1 {
+        for _ in 0..target { out.push(src[0]) }
+        return out
+    }
+    let cum: Vec<f64> = [0.0]
+    let total = 0.0
+    for i in 0..n {
+        let a = src[i]
+        let b = src[(i + 1) % n]
+        let dx = (b.x - a.x).to_f64()
+        let dy = (b.y - a.y).to_f64()
+        total += std.f64.sqrt(dx * dx + dy * dy)
+        cum.push(total)
+    }
+    if total < 0.0001 {
+        for _ in 0..target { out.push(src[0]) }
+        return out
+    }
+    let seg: u64 = 0
+    for i in 0..target {
+        let d = (i.to_f64() / target.to_f64()) * total
+        while seg + 1 < n && cum[seg + 1] < d { seg += 1 }
+        let seg_start = cum[seg]
+        let seg_len = cum[seg + 1] - seg_start
+        let local_t = if seg_len > 0.00001 { ((d - seg_start) / seg_len).to_f32() } else { 0.0f32 }
+        let p0 = src[seg]
+        let p1 = src[(seg + 1) % n]
+        out.push(SvgPoint {
+            x: svg_lerp_f32(p0.x, p1.x, local_t)
+            y: svg_lerp_f32(p0.y, p1.y, local_t)
+        })
+    }
+    out
+}
+
+/// Uniformly resamples `shape` into a closed ring of `samples` vertices for smooth morphing.
+pub fn shape_to_ring(shape: SvgShape, samples: u32) -> Vec<SvgPoint> {
+    let target = if samples < 8u32 { 8u32 } else { samples }
+    match shape {
+        .Circle { cx, cy, r } => {
+            let pts: Vec<SvgPoint> = []
+            for i in 0..target {
+                let ang = -SVG_PI * 0.5 + (i.to_f64() / target.to_f64()) * SVG_TWO_PI
+                pts.push(SvgPoint {
+                    x: cx + (std.f64.cos(ang) * r.to_f64()).to_f32()
+                    y: cy + (std.f64.sin(ang) * r.to_f64()).to_f32()
+                })
+            }
+            pts
+        }
+        .Ellipse { cx, cy, rx, ry } => {
+            let pts: Vec<SvgPoint> = []
+            for i in 0..target {
+                let ang = -SVG_PI * 0.5 + (i.to_f64() / target.to_f64()) * SVG_TWO_PI
+                pts.push(SvgPoint {
+                    x: cx + (std.f64.cos(ang) * rx.to_f64()).to_f32()
+                    y: cy + (std.f64.sin(ang) * ry.to_f64()).to_f32()
+                })
+            }
+            pts
+        }
+        .Rect { x, y, w, h, rx: _ } => {
+            let corners: Vec<SvgPoint> = [
+                SvgPoint { x: x + w * 0.5f32, y: y },
+                SvgPoint { x: x + w, y: y },
+                SvgPoint { x: x + w, y: y + h },
+                SvgPoint { x: x, y: y + h },
+                SvgPoint { x: x, y: y },
+            ]
+            resample_closed_polygon(corners, target)
+        }
+        .Polygon { points } => resample_closed_polygon(points, target)
+        .Polyline { points } => resample_closed_polygon(points, target)
+        .Line { x1, y1, x2, y2 } => {
+            let segs: Vec<SvgPoint> = [
+                SvgPoint { x: x1, y: y1 },
+                SvgPoint { x: x2, y: y2 },
+            ]
+            resample_closed_polygon(segs, target)
+        }
+        .Path { d: _ } => {
+            let pts: Vec<SvgPoint> = []
+            for _ in 0..target { pts.push(SvgPoint { x: 0.0f32, y: 0.0f32 }) }
+            pts
+        }
+    }
+}
+
+/// Morphs between two `SvgShape`s at `t` (`0.0` = `a`, `1.0` = `b`).
+/// Matching variants interpolate parameters directly; mixed shapes morph smoothly via a 48-point ring.
+pub fn morph_shape(a: SvgShape, b: SvgShape, t: f32) -> SvgShape {
+    if t <= 0.0001f32 { return clone_shape(a) }
+    if t >= 0.9999f32 { return clone_shape(b) }
+    let k = t
+    match (a, b) {
+        (.Rect { x: ax, y: ay, w: aw, h: ah, rx: ar }, .Rect { x: bx, y: by, w: bw, h: bh, rx: br }) => {
+            .Rect {
+                x: svg_lerp_f32(ax, bx, k)
+                y: svg_lerp_f32(ay, by, k)
+                w: svg_lerp_f32(aw, bw, k)
+                h: svg_lerp_f32(ah, bh, k)
+                rx: svg_lerp_f32(ar, br, k)
+            }
+        }
+        (.Circle { cx: acx, cy: acy, r: ar }, .Circle { cx: bcx, cy: bcy, r: br }) => {
+            .Circle {
+                cx: svg_lerp_f32(acx, bcx, k)
+                cy: svg_lerp_f32(acy, bcy, k)
+                r: svg_clamp_f32(svg_lerp_f32(ar, br, k), 0.1f32, 10000.0f32)
+            }
+        }
+        (.Ellipse { cx: acx, cy: acy, rx: arx, ry: ary }, .Ellipse { cx: bcx, cy: bcy, rx: brx, ry: bry }) => {
+            .Ellipse {
+                cx: svg_lerp_f32(acx, bcx, k)
+                cy: svg_lerp_f32(acy, bcy, k)
+                rx: svg_clamp_f32(svg_lerp_f32(arx, brx, k), 0.1f32, 10000.0f32)
+                ry: svg_clamp_f32(svg_lerp_f32(ary, bry, k), 0.1f32, 10000.0f32)
+            }
+        }
+        (.Line { x1: ax1, y1: ay1, x2: ax2, y2: ay2 }, .Line { x1: bx1, y1: by1, x2: bx2, y2: by2 }) => {
+            .Line {
+                x1: svg_lerp_f32(ax1, bx1, k)
+                y1: svg_lerp_f32(ay1, by1, k)
+                x2: svg_lerp_f32(ax2, bx2, k)
+                y2: svg_lerp_f32(ay2, by2, k)
+            }
+        }
+        (.Path { d: ad }, .Path { d: bd }) => {
+            if k < 0.5f32 { .Path { d: ad.clone() } } else { .Path { d: bd.clone() } }
+        }
+        _ => {
+            let ra = shape_to_ring(a, 48u32)
+            let rb = shape_to_ring(b, 48u32)
+            let pts: Vec<SvgPoint> = []
+            for i in 0..ra.len() {
+                pts.push(SvgPoint {
+                    x: svg_lerp_f32(ra[i].x, rb[i].x, k)
+                    y: svg_lerp_f32(ra[i].y, rb[i].y, k)
+                })
+            }
+            .Polygon { points: pts }
+        }
+    }
+}
+
+priv fn morph_opt_color(a: Option<Rgba>, b: Option<Rgba>, t: f32) -> Option<Rgba> {
+    let kt = svg_clamp_f32(t, 0.0f32, 1.0f32)
+    match (a, b) {
+        (.Some(ca), .Some(cb)) => .Some(Rgba.lerp(ca, cb, kt))
+        (.Some(ca), .None) => {
+            let na = ((ca.a.to_f32() * (1.0f32 - kt)) + 0.5f32).to_u8()
+            if na == 0u8 { .None } else { .Some(Rgba.with_alpha(ca, na)) }
+        }
+        (.None, .Some(cb)) => {
+            let na = ((cb.a.to_f32() * kt) + 0.5f32).to_u8()
+            if na == 0u8 { .None } else { .Some(Rgba.with_alpha(cb, na)) }
+        }
+        (.None, .None) => .None
+    }
+}
+
+priv fn morph_style(a: SvgStyle, b: SvgStyle, t: f32) -> SvgStyle {
+    SvgStyle {
+        fill: morph_opt_color(a.fill, b.fill, t)
+        stroke: morph_opt_color(a.stroke, b.stroke, t)
+        stroke_width: svg_clamp_f32(svg_lerp_f32(a.stroke_width, b.stroke_width, t), 0.0f32, 500.0f32)
+        opacity: svg_clamp_f32(svg_lerp_f32(a.opacity, b.opacity, t), 0.0f32, 1.0f32)
+        line_cap: if t < 0.5f32 { a.line_cap.clone() } else { b.line_cap.clone() }
+        line_join: if t < 0.5f32 { a.line_join.clone() } else { b.line_join.clone() }
+    }
+}
+
+priv fn morph_transform(a: SvgTransform, b: SvgTransform, t: f32) -> SvgTransform {
+    SvgTransform {
+        tx: svg_lerp_f32(a.tx, b.tx, t)
+        ty: svg_lerp_f32(a.ty, b.ty, t)
+        scale_x: svg_lerp_f32(a.scale_x, b.scale_x, t)
+        scale_y: svg_lerp_f32(a.scale_y, b.scale_y, t)
+        rotate_deg: svg_lerp_f32(a.rotate_deg, b.rotate_deg, t)
+        pivot_x: svg_lerp_f32(a.pivot_x, b.pivot_x, t)
+        pivot_y: svg_lerp_f32(a.pivot_y, b.pivot_y, t)
+    }
+}
+
+/// Morphs every matching element between `a` and `b` using `easing`.
+/// Matches by `id` first, then fades unmatched elements cleanly.
+pub fn morph_doc(a: SvgDoc, b: SvgDoc, t: f32, easing: SvgEasing) -> SvgDoc {
+    let k = apply_easing(easing, t)
+    let kt = svg_clamp_f32(k, 0.0f32, 1.0f32)
+    let out = SvgDoc {
+        width: if kt < 0.5f32 { a.width } else { b.width }
+        height: if kt < 0.5f32 { a.height } else { b.height }
+        view_w: svg_lerp_f32(a.view_w, b.view_w, kt)
+        view_h: svg_lerp_f32(a.view_h, b.view_h, kt)
+        bg: morph_opt_color(a.bg, b.bg, kt)
+        elems: []
+    }
+    let matched_b: Vec<bool> = Vec.filled(b.elems.len(), false)
+    for el_a in a.elems {
+        let match_idx: Option<u64> = b.find_index(el_a.id)
+        match match_idx {
+            .Some(bi) => {
+                matched_b[bi] = true
+                let el_b = b.elems[bi]
+                out.elems.push(SvgElem {
+                    id: el_a.id.clone()
+                    shape: morph_shape(el_a.shape, el_b.shape, k)
+                    style: morph_style(el_a.style, el_b.style, kt)
+                    transform: morph_transform(el_a.transform, el_b.transform, k)
+                    visible: el_a.visible || el_b.visible
+                })
+            }
+            .None => {
+                let fade = clone_elem(el_a)
+                fade.style.opacity = fade.style.opacity * (1.0f32 - kt)
+                if fade.style.opacity > 0.02f32 { out.elems.push(fade) }
+            }
+        }
+    }
+    for bi in 0..b.elems.len() {
+        if !matched_b[bi] {
+            let fade = clone_elem(b.elems[bi])
+            fade.style.opacity = fade.style.opacity * kt
+            if fade.style.opacity > 0.02f32 { out.elems.push(fade) }
+        }
+    }
+    out
+}
+
+/// Keyframed morphing SVG animation timeline.
+pub struct SvgTimeline {
+    pub frames: Vec<SvgDoc>
+    pub durations_ms: Vec<u32>
+    pub easing: SvgEasing = .EaseInOut
+    pub loop_anim: bool = true
+}
+
+/// Returns total timeline duration in milliseconds.
+pub fn SvgTimeline.total_duration_ms(tl: SvgTimeline) -> u64 {
+    if tl.frames.len() <= 1 { return 0 }
+    let segs = if tl.loop_anim { tl.frames.len() } else { tl.frames.len() - 1 }
+    let total: u64 = 0
+    for i in 0..segs {
+        let d = if i < tl.durations_ms.len() { tl.durations_ms[i] } else { 600u32 }
+        total += (if d == 0u32 { 600u32 } else { d }).to_u64()
+    }
+    total
+}
+
+/// Evaluates the interpolated `SvgDoc` at `clock_ms`. Returns frame 0 when `reduce_motion` is true.
+pub fn SvgTimeline.doc_at(tl: SvgTimeline, clock_ms: u64, reduce_motion: bool) -> SvgDoc fails { Error } {
+    if tl.frames.len() == 0 {
+        fail .BadMedia { kind: "svg_timeline", reason: "timeline has no keyframes" }
+    }
+    if reduce_motion || tl.frames.len() == 1 {
+        return SvgDoc.clone_doc(tl.frames[0])
+    }
+    let total = tl.total_duration_ms()
+    if total == 0 {
+        return SvgDoc.clone_doc(tl.frames[0])
+    }
+    let pos = if tl.loop_anim {
+        clock_ms % total
+    } else if clock_ms >= total {
+        return SvgDoc.clone_doc(tl.frames[tl.frames.len() - 1])
+    } else {
+        clock_ms
+    }
+    let segs = if tl.loop_anim { tl.frames.len() } else { tl.frames.len() - 1 }
+    let acc: u64 = 0
+    for i in 0..segs {
+        let d = if i < tl.durations_ms.len() { tl.durations_ms[i] } else { 600u32 }
+        let step = (if d == 0u32 { 600u32 } else { d }).to_u64()
+        if pos < acc + step {
+            if pos == acc {
+                return SvgDoc.clone_doc(tl.frames[i])
+            }
+            let local_t = (pos - acc).to_f32() / step.to_f32()
+            let next_i = (i + 1) % tl.frames.len()
+            return morph_doc(tl.frames[i], tl.frames[next_i], local_t, tl.easing)
+        }
+        acc += step
+    }
+    SvgDoc.clone_doc(tl.frames[tl.frames.len() - 1])
+}
+
+/// Rasterizes the timeline frame at `clock_ms`.
+pub fn SvgTimeline.frame_at(
+    tl: SvgTimeline,
+    clock_ms: u64,
+    width: u32,
+    height: u32,
+    reduce_motion: bool,
+) -> MediaFrame fails { Error } {
+    let doc = tl.doc_at(clock_ms, reduce_motion)?
+    doc.render(width, height)?
+}
+
+/// Samples the entire timeline at `fps` into a `MayilClip`.
+pub fn SvgTimeline.to_clip(tl: SvgTimeline, width: u32, height: u32, fps: u32) -> MayilClip fails { Error } {
+    if fps == 0u32 {
+        fail .BadValue { name: "fps", reason: "must be >= 1" }
+    }
+    let total = tl.total_duration_ms()
+    if total == 0 {
+        let f = tl.frame_at(0, width, height, true)?
+        return MayilClip.from_frames(width, height, fps, tl.loop_anim, [f])?
+    }
+    let raw_count = (total * fps.to_u64()) / 1000
+    let count = if raw_count < 2 { 2 } else if raw_count > MAX_GIF_FRAMES { MAX_GIF_FRAMES } else { raw_count }
+    let frames: Vec<MediaFrame> = []
+    for i in 0..count {
+        let t_ms = (i * total) / count
+        frames.push(tl.frame_at(t_ms, width, height, false)?)
+    }
+    MayilClip.from_frames(width, height, fps, tl.loop_anim, frames)?
+}
+
+// ---------------------------------------------------------------------------
+// 4 Built-in morphing presets
+// ---------------------------------------------------------------------------
+
+/// Built-in AI Orb morphing preset (Orb -> 4-point Sparkle -> Hexagon -> Orb).
+pub fn preset_morph_ai_orb(size: u32, primary: Rgba, secondary: Rgba) -> SvgTimeline {
+    let s = if size == 0u32 { 160u32 } else { size }
+    let c = s.to_f32() * 0.5f32
+    let r = s.to_f32() * 0.30f32
+
+    let f0 = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    f0.add_circle("halo", c, c, r * 1.25f32, SvgStyle { fill: .Some(Rgba.with_alpha(primary, 68u8)) })
+    f0.add_circle("core", c, c, r, SvgStyle { fill: .Some(primary), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.025f32 })
+    f0.add_circle("dot", c + r * 0.85f32, c - r * 0.72f32, r * 0.22f32, SvgStyle { fill: .Some(secondary) })
+
+    let f1 = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    f1.add_circle("halo", c, c, r * 1.38f32, SvgStyle { fill: .Some(Rgba.with_alpha(secondary, 78u8)) })
+    f1.add_star("core", c, c, r * 1.18f32, r * 0.36f32, 4u32, -90.0f32, SvgStyle { fill: .Some(secondary), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.025f32 })
+    f1.add_circle("dot", c - r * 0.85f32, c + r * 0.72f32, r * 0.26f32, SvgStyle { fill: .Some(primary) })
+
+    let f2 = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    f2.add_circle("halo", c, c, r * 1.15f32, SvgStyle { fill: .Some(Rgba.with_alpha(Rgba.lerp(primary, secondary, 0.5f32), 62u8)) })
+    f2.add_regular_polygon("core", c, c, r * 1.05f32, 6u32, -30.0f32, SvgStyle { fill: .Some(Rgba.lerp(primary, secondary, 0.55f32)), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.025f32 })
+    f2.add_circle("dot", c, c - r * 1.12f32, r * 0.20f32, SvgStyle { fill: .Some(WHITE) })
+
+    SvgTimeline {
+        frames: [f0, f1, f2]
+        durations_ms: [700u32, 700u32, 700u32]
+        easing: .EaseInOut
+        loop_anim: true
+    }
+}
+
+/// Built-in Play triangle <-> Pause bars morphing preset.
+pub fn preset_morph_play_pause(size: u32, accent: Rgba) -> SvgTimeline {
+    let s = if size == 0u32 { 160u32 } else { size }
+    let sf = s.to_f32()
+    let c = sf * 0.5f32
+
+    let play = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    play.add_circle("bg", c, c, sf * 0.42f32, SvgStyle { fill: .Some(Rgba.rgb(24u8, 30u8, 52u8)), stroke: .Some(accent), stroke_width: sf * 0.03f32 })
+    play.add_polygon("bar1", [
+        SvgPoint { x: sf * 0.39f32, y: sf * 0.29f32 },
+        SvgPoint { x: sf * 0.55f32, y: sf * 0.395f32 },
+        SvgPoint { x: sf * 0.55f32, y: sf * 0.605f32 },
+        SvgPoint { x: sf * 0.39f32, y: sf * 0.71f32 },
+    ], SvgStyle { fill: .Some(accent) })
+    play.add_polygon("bar2", [
+        SvgPoint { x: sf * 0.54f32, y: sf * 0.395f32 },
+        SvgPoint { x: sf * 0.71f32, y: sf * 0.50f32 },
+        SvgPoint { x: sf * 0.54f32, y: sf * 0.605f32 },
+    ], SvgStyle { fill: .Some(accent) })
+
+    let pause = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    let pause_col = Rgba.rgb(129u8, 140u8, 248u8)
+    pause.add_circle("bg", c, c, sf * 0.42f32, SvgStyle { fill: .Some(Rgba.rgb(24u8, 30u8, 52u8)), stroke: .Some(pause_col), stroke_width: sf * 0.03f32 })
+    pause.add_rect("bar1", sf * 0.33f32, sf * 0.28f32, sf * 0.12f32, sf * 0.44f32, sf * 0.025f32, SvgStyle { fill: .Some(pause_col) })
+    pause.add_rect("bar2", sf * 0.55f32, sf * 0.28f32, sf * 0.12f32, sf * 0.44f32, sf * 0.025f32, SvgStyle { fill: .Some(pause_col) })
+
+    SvgTimeline {
+        frames: [play, pause]
+        durations_ms: [800u32, 800u32]
+        easing: .EaseInOut
+        loop_anim: true
+    }
+}
+
+/// Built-in Hamburger menu <-> Close X morphing preset.
+pub fn preset_morph_menu_close(size: u32, color: Rgba) -> SvgTimeline {
+    let s = if size == 0u32 { 160u32 } else { size }
+    let sf = s.to_f32()
+    let sw = sf * 0.07f32
+
+    let menu = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    menu.add_line("top", sf * 0.22f32, sf * 0.30f32, sf * 0.78f32, sf * 0.30f32, SvgStyle { fill: .None, stroke: .Some(color), stroke_width: sw })
+    menu.add_line("mid", sf * 0.22f32, sf * 0.50f32, sf * 0.78f32, sf * 0.50f32, SvgStyle { fill: .None, stroke: .Some(color), stroke_width: sw })
+    menu.add_line("bot", sf * 0.22f32, sf * 0.70f32, sf * 0.78f32, sf * 0.70f32, SvgStyle { fill: .None, stroke: .Some(color), stroke_width: sw })
+
+    let close = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    close.add_line("top", sf * 0.26f32, sf * 0.26f32, sf * 0.74f32, sf * 0.74f32, SvgStyle { fill: .None, stroke: .Some(color), stroke_width: sw })
+    close.add_line("mid", sf * 0.50f32, sf * 0.50f32, sf * 0.50f32, sf * 0.50f32, SvgStyle { fill: .None, stroke: .Some(Rgba.with_alpha(color, 0u8)), stroke_width: 0.0f32, opacity: 0.0f32 })
+    close.add_line("bot", sf * 0.26f32, sf * 0.74f32, sf * 0.74f32, sf * 0.26f32, SvgStyle { fill: .None, stroke: .Some(color), stroke_width: sw })
+
+    SvgTimeline {
+        frames: [menu, close]
+        durations_ms: [700u32, 700u32]
+        easing: .EaseInOut
+        loop_anim: true
+    }
+}
+
+/// Built-in Diamond -> 5-Point Star -> Circle Pulse morphing preset.
+pub fn preset_morph_heart_star(size: u32, fill_a: Rgba, fill_b: Rgba) -> SvgTimeline {
+    let s = if size == 0u32 { 160u32 } else { size }
+    let c = s.to_f32() * 0.5f32
+    let r = s.to_f32() * 0.34f32
+
+    let diamond = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    diamond.add_circle("ring", c, c, r * 1.18f32, SvgStyle { fill: .None, stroke: .Some(Rgba.with_alpha(fill_a, 140u8)), stroke_width: s.to_f32() * 0.02f32 })
+    diamond.add_regular_polygon("main", c, c, r, 4u32, -90.0f32, SvgStyle { fill: .Some(fill_a), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.02f32 })
+
+    let star = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    star.add_circle("ring", c, c, r * 1.24f32, SvgStyle { fill: .None, stroke: .Some(Rgba.with_alpha(fill_b, 170u8)), stroke_width: s.to_f32() * 0.025f32 })
+    star.add_star("main", c, c, r * 1.08f32, r * 0.48f32, 5u32, -90.0f32, SvgStyle { fill: .Some(fill_b), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.02f32 })
+
+    let pulse = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    pulse.add_circle("ring", c, c, r * 1.10f32, SvgStyle { fill: .None, stroke: .Some(Rgba.with_alpha(Rgba.lerp(fill_a, fill_b, 0.5f32), 180u8)), stroke_width: s.to_f32() * 0.025f32 })
+    pulse.add_circle("main", c, c, r * 0.86f32, SvgStyle { fill: .Some(Rgba.lerp(fill_a, fill_b, 0.4f32)), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.02f32 })
+
+    SvgTimeline {
+        frames: [diamond, star, pulse]
+        durations_ms: [700u32, 700u32, 700u32]
+        easing: .EaseInOut
+        loop_anim: true
+    }
+}
+
+/// Resolves a named morph preset (`"ai-orb"`, `"play-pause"`, `"menu-close"`, `"heart-star"`).
+pub fn preset_morph_timeline(name: str, size: u32) -> SvgTimeline fails { Error } {
+    if name == "ai-orb" {
+        preset_morph_ai_orb(size, Rgba.rgb(99u8, 91u8, 255u8), Rgba.rgb(45u8, 212u8, 191u8))
+    } else if name == "play-pause" {
+        preset_morph_play_pause(size, Rgba.rgb(45u8, 212u8, 191u8))
+    } else if name == "menu-close" {
+        preset_morph_menu_close(size, WHITE)
+    } else if name == "heart-star" {
+        preset_morph_heart_star(size, Rgba.rgb(244u8, 114u8, 182u8), Rgba.rgb(255u8, 229u8, 0u8))
+    } else {
+        fail .BadValue { name: "svg_preset", reason: "unknown preset \"$name\" (expected ai-orb, play-pause, menu-close, or heart-star)" }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Interactive SVGs (hit testing, pointer events, state morphing & canvas draw)
+// ---------------------------------------------------------------------------
+
+/// Pointer/toggle state of an interactive SVG element.
+@derive(Copy, Eq, Show)
+pub enum SvgInteractionState { Idle, Hover, Pressed, Active }
+
+/// Declarative hover/press/toggle rule bound to an element `target_id`.
+pub struct InteractiveRule {
+    pub target_id: str
+    pub hover_fill: Option<Rgba> = .None
+    pub hover_scale: f32 = 1.08f32
+    pub hover_rotate_deg: f32 = 0.0f32
+    pub pressed_fill: Option<Rgba> = .None
+    pub pressed_scale: f32 = 0.94f32
+    pub active_shape: Option<SvgShape> = .None
+    pub active_fill: Option<Rgba> = .None
+    pub morph_duration_ms: u32 = 280u32
+}
+
+/// Interactive SVG document with pointer hit-testing, hover/press state, and toggle morphing.
+pub struct InteractiveSvg {
+    pub base: SvgDoc
+    pub rules: Vec<InteractiveRule>
+    pub hovered_id: Option<str> = .None
+    pub pressed_id: Option<str> = .None
+    pub toggled_ids: Vec<str> = []
+    pub transition_start_ms: u64 = 0
+    pub last_event: str = "idle"
+}
+
+priv fn dist_point_to_segment(px: f32, py: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    let dx = x2 - x1
+    let dy = y2 - y1
+    let len_sq = dx * dx + dy * dy
+    if len_sq < 0.0001f32 {
+        let ex = px - x1
+        let ey = py - y1
+        return std.f64.sqrt((ex * ex + ey * ey).to_f64()).to_f32()
+    }
+    let t = svg_clamp_f32(((px - x1) * dx + (py - y1) * dy) / len_sq, 0.0f32, 1.0f32)
+    let cx = x1 + t * dx
+    let cy = y1 + t * dy
+    let ex = px - cx
+    let ey = py - cy
+    std.f64.sqrt((ex * ex + ey * ey).to_f64()).to_f32()
+}
+
+priv fn point_in_polygon(px: f32, py: f32, pts: Vec<SvgPoint>) -> bool {
+    let n = pts.len()
+    if n < 3 { return false }
+    let inside = false
+    let j = n - 1
+    for i in 0..n {
+        let yi = pts[i].y
+        let yj = pts[j].y
+        let xi = pts[i].x
+        let xj = pts[j].x
+        let crosses = (yi > py) != (yj > py)
+        if crosses {
+            let denom = yj - yi
+            if svg_abs_f32(denom) > 0.00001f32 {
+                let x_hit = (xj - xi) * (py - yi) / denom + xi
+                if px < x_hit { inside = !inside }
+            }
+        }
+        j = i
+    }
+    inside
+}
+
+/// Tests whether viewBox coordinate `(x, y)` hits `elem` (accounting for its transform).
+pub fn SvgElem.hit_test(elem: SvgElem, x: f32, y: f32) -> bool {
+    if !elem.visible { return false }
+    let lp = inverse_transform_point(SvgPoint { x: x, y: y }, elem.transform)
+    let tol = if elem.style.stroke_width > 4.0f32 { elem.style.stroke_width * 0.5f32 } else { 4.0f32 }
+    match elem.shape {
+        .Rect { x: rx, y: ry, w, h, rx: _ } => {
+            lp.x >= rx && lp.x <= rx + w && lp.y >= ry && lp.y <= ry + h
+        }
+        .Circle { cx, cy, r } => {
+            let dx = lp.x - cx
+            let dy = lp.y - cy
+            dx * dx + dy * dy <= (r + tol * 0.25f32) * (r + tol * 0.25f32)
+        }
+        .Ellipse { cx, cy, rx, ry } => {
+            if rx <= 0.001f32 || ry <= 0.001f32 { return false }
+            let nx = (lp.x - cx) / rx
+            let ny = (lp.y - cy) / ry
+            nx * nx + ny * ny <= 1.0f32
+        }
+        .Line { x1, y1, x2, y2 } => {
+            dist_point_to_segment(lp.x, lp.y, x1, y1, x2, y2) <= tol
+        }
+        .Polygon { points } => point_in_polygon(lp.x, lp.y, points)
+        .Polyline { points } => {
+            if points.len() < 2 { return false }
+            for i in 0..(points.len() - 1) {
+                if dist_point_to_segment(lp.x, lp.y, points[i].x, points[i].y, points[i + 1].x, points[i + 1].y) <= tol {
+                    return true
+                }
+            }
+            false
+        }
+        .Path { d: _ } => false
+    }
+}
+
+/// Returns the ID of the top-most visible element hit by `(x, y)` in viewBox coordinates.
+pub fn SvgDoc.hit_test(doc: SvgDoc, x: f32, y: f32) -> Option<str> {
+    let i = doc.elems.len()
+    while i > 0 {
+        i -= 1
+        if doc.elems[i].hit_test(x, y) {
+            return .Some(doc.elems[i].id.clone())
+        }
+    }
+    .None
+}
+
+/// Creates a new `InteractiveSvg` wrapping `base` and `rules`.
+pub fn InteractiveSvg.new(base: SvgDoc, rules: Vec<InteractiveRule>) -> InteractiveSvg {
+    let rules_copy: Vec<InteractiveRule> = []
+    for r in rules {
+        let shape_copy: Option<SvgShape> = match r.active_shape {
+            .Some(sh) => .Some(clone_shape(sh))
+            .None => .None
+        }
+        rules_copy.push(InteractiveRule {
+            target_id: r.target_id.clone()
+            hover_fill: r.hover_fill
+            hover_scale: r.hover_scale
+            hover_rotate_deg: r.hover_rotate_deg
+            pressed_fill: r.pressed_fill
+            pressed_scale: r.pressed_scale
+            active_shape: shape_copy
+            active_fill: r.active_fill
+            morph_duration_ms: r.morph_duration_ms
+        })
+    }
+    InteractiveSvg {
+        base: SvgDoc.clone_doc(base)
+        rules: rules_copy
+        hovered_id: .None
+        pressed_id: .None
+        toggled_ids: []
+        transition_start_ms: 0
+        last_event: "idle"
+    }
+}
+
+/// Returns `true` if `id` is currently toggled active.
+pub fn InteractiveSvg.is_toggled(isvg: InteractiveSvg, id: str) -> bool {
+    for t in isvg.toggled_ids {
+        if t == id { return true }
+    }
+    false
+}
+
+/// Updates hover state for a pointer at viewBox coordinates `(x, y)`. Returns the hovered ID.
+pub fn InteractiveSvg.on_pointer_move(mut isvg: InteractiveSvg, x: f32, y: f32) -> Option<str> {
+    isvg.hovered_id = isvg.base.hit_test(x, y)
+    isvg.last_event = match isvg.hovered_id {
+        .Some(id) => "hover:$id"
+        .None => "idle"
+    }
+    isvg.hovered_id.clone()
+}
+
+/// Handles pointer-down at `(x, y)` in viewBox space.
+pub fn InteractiveSvg.on_pointer_down(mut isvg: InteractiveSvg, x: f32, y: f32) -> Option<str> {
+    let hit = isvg.base.hit_test(x, y)
+    isvg.pressed_id = hit.clone()
+    isvg.hovered_id = hit.clone()
+    if hit is .Some(id) {
+        isvg.last_event = "down:$id"
+    }
+    hit
+}
+
+/// Handles pointer-up at `(x, y)` in viewBox space, toggling the hit element's active state.
+pub fn InteractiveSvg.on_pointer_up(mut isvg: InteractiveSvg, x: f32, y: f32, clock_ms: u64) -> Option<str> {
+    let hit = isvg.base.hit_test(x, y)
+    isvg.pressed_id = .None
+    if hit is .Some(id) {
+        let already = isvg.is_toggled(id)
+        if already {
+            let next: Vec<str> = []
+            for t in isvg.toggled_ids {
+                if t != id { next.push(t.clone()) }
+            }
+            isvg.toggled_ids = next
+            isvg.last_event = "toggle_off:$id"
+        } else {
+            isvg.toggled_ids.push(id.clone())
+            isvg.last_event = "toggle_on:$id"
+        }
+        isvg.transition_start_ms = clock_ms
+    }
+    hit
+}
+
+priv fn find_rule(rules: Vec<InteractiveRule>, id: str) -> Option<u64> {
+    for i in 0..rules.len() {
+        if rules[i].target_id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// Resolves the live `SvgDoc` reflecting hover, press, and active toggle morph states at `clock_ms`.
+pub fn InteractiveSvg.resolve_doc(isvg: InteractiveSvg, clock_ms: u64, reduce_motion: bool) -> SvgDoc {
+    let out = SvgDoc.clone_doc(isvg.base)
+    for i in 0..out.elems.len() {
+        let id = out.elems[i].id.clone()
+        let .Some(ri) = find_rule(isvg.rules, id) else { continue }
+        let rule = isvg.rules[ri]
+        let is_hovered = match isvg.hovered_id { .Some(h) => h == id, .None => false }
+        let is_pressed = match isvg.pressed_id { .Some(p) => p == id, .None => false }
+        let is_active = isvg.is_toggled(id)
+
+        if is_active {
+            let dur = if rule.morph_duration_ms == 0u32 { 1u32 } else { rule.morph_duration_ms }
+            let raw_t = if reduce_motion {
+                1.0f32
+            } else if clock_ms <= isvg.transition_start_ms {
+                1.0f32
+            } else {
+                svg_clamp_f32((clock_ms - isvg.transition_start_ms).to_f32() / dur.to_f32(), 0.0f32, 1.0f32)
+            }
+            let kt = apply_easing(.EaseOutCubic, raw_t)
+            if rule.active_shape is .Some(target_sh) {
+                out.elems[i].shape = morph_shape(out.elems[i].shape, target_sh, kt)
+            }
+            if rule.active_fill is .Some(af) {
+                out.elems[i].style.fill = morph_opt_color(out.elems[i].style.fill, .Some(af), kt)
+            }
+        }
+        if is_pressed {
+            out.elems[i].transform.scale_x *= rule.pressed_scale
+            out.elems[i].transform.scale_y *= rule.pressed_scale
+            if rule.pressed_fill is .Some(pf) { out.elems[i].style.fill = .Some(pf) }
+        } else if is_hovered {
+            out.elems[i].transform.scale_x *= rule.hover_scale
+            out.elems[i].transform.scale_y *= rule.hover_scale
+            out.elems[i].transform.rotate_deg += rule.hover_rotate_deg
+            if rule.hover_fill is .Some(hf) { out.elems[i].style.fill = .Some(hf) }
+        }
+    }
+    out
+}
+
+/// Rasterizes the interactive SVG at `width x height` reflecting current state.
+pub fn InteractiveSvg.render(
+    isvg: InteractiveSvg,
+    width: u32,
+    height: u32,
+    clock_ms: u64,
+    reduce_motion: bool,
+) -> MediaFrame fails { Error } {
+    let doc = isvg.resolve_doc(clock_ms, reduce_motion)
+    doc.render(width, height)?
+}
+
+/// Draws an `InteractiveSvg` inside `rect` on `Canvas` and records an `"interactive_svg"` semantic node.
+pub fn draw_interactive_svg(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    isvg: InteractiveSvg,
+    label: str,
+) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    let rendered = try isvg.render(rect.w, rect.h, ctx.clock_ms, ctx.a11y.reduce_motion)
+    if rendered is .Ok(frame) {
+        blit_media_fit(mut c, rect, frame)
+    }
+    c.record_semantic("interactive_svg", label, isvg.last_event, rect, ctx.glass_depth)
+}
+
+/// Builds a ready-to-use interactive SVG preset (`"ai-orb"`, `"play-pause"`, or `"heart-star"`).
+pub fn preset_interactive_svg(name: str, size: u32) -> InteractiveSvg fails { Error } {
+    let s = if size == 0u32 { 160u32 } else { size }
+    let c = s.to_f32() * 0.5f32
+    let r = s.to_f32() * 0.30f32
+
+    if name == "ai-orb" {
+        let base = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+        base.add_circle("halo", c, c, r * 1.25f32, SvgStyle { fill: .Some(Rgba.with_alpha(Rgba.rgb(99u8, 91u8, 255u8), 64u8)) })
+        base.add_circle("core", c, c, r, SvgStyle { fill: .Some(Rgba.rgb(99u8, 91u8, 255u8)), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.025f32 })
+        let sparkle = SvgShape.Polygon { points: star_points(c, c, r * 1.22f32, r * 0.38f32, 4u32, -90.0f32) }
+        let rule = InteractiveRule {
+            target_id: "core"
+            hover_fill: .Some(Rgba.rgb(122u8, 115u8, 255u8))
+            hover_scale: 1.12f32
+            hover_rotate_deg: 18.0f32
+            pressed_fill: .Some(Rgba.rgb(79u8, 70u8, 229u8))
+            pressed_scale: 0.90f32
+            active_shape: .Some(sparkle)
+            active_fill: .Some(Rgba.rgb(45u8, 212u8, 191u8))
+            morph_duration_ms: 280u32
+        }
+        InteractiveSvg.new(base, [rule])
+    } else if name == "play-pause" {
+        let sf = s.to_f32()
+        let base = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+        base.add_circle("button", c, c, sf * 0.42f32, SvgStyle { fill: .Some(Rgba.rgb(24u8, 30u8, 52u8)), stroke: .Some(Rgba.rgb(45u8, 212u8, 191u8)), stroke_width: sf * 0.03f32 })
+        base.add_polygon("glyph", [
+            SvgPoint { x: sf * 0.40f32, y: sf * 0.30f32 },
+            SvgPoint { x: sf * 0.70f32, y: sf * 0.50f32 },
+            SvgPoint { x: sf * 0.40f32, y: sf * 0.70f32 },
+        ], SvgStyle { fill: .Some(Rgba.rgb(45u8, 212u8, 191u8)) })
+        let square = SvgShape.Rect { x: sf * 0.35f32, y: sf * 0.35f32, w: sf * 0.30f32, h: sf * 0.30f32, rx: sf * 0.04f32 }
+        let rule = InteractiveRule {
+            target_id: "glyph"
+            hover_fill: .Some(Rgba.rgb(94u8, 234u8, 212u8))
+            hover_scale: 1.12f32
+            hover_rotate_deg: 0.0f32
+            pressed_fill: .Some(Rgba.rgb(13u8, 148u8, 136u8))
+            pressed_scale: 0.90f32
+            active_shape: .Some(square)
+            active_fill: .Some(Rgba.rgb(244u8, 114u8, 182u8))
+            morph_duration_ms: 240u32
+        }
+        InteractiveSvg.new(base, [rule])
+    } else if name == "heart-star" {
+        let base = SvgDoc.new(s, s, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+        base.add_regular_polygon("badge", c, c, r * 1.05f32, 4u32, -90.0f32, SvgStyle { fill: .Some(Rgba.rgb(244u8, 114u8, 182u8)), stroke: .Some(WHITE), stroke_width: s.to_f32() * 0.025f32 })
+        let star = SvgShape.Polygon { points: star_points(c, c, r * 1.16f32, r * 0.48f32, 5u32, -90.0f32) }
+        let rule = InteractiveRule {
+            target_id: "badge"
+            hover_fill: .Some(Rgba.rgb(251u8, 146u8, 196u8))
+            hover_scale: 1.10f32
+            hover_rotate_deg: 12.0f32
+            pressed_fill: .Some(Rgba.rgb(219u8, 39u8, 119u8))
+            pressed_scale: 0.90f32
+            active_shape: .Some(star)
+            active_fill: .Some(Rgba.rgb(255u8, 229u8, 0u8))
+            morph_duration_ms: 260u32
+        }
+        InteractiveSvg.new(base, [rule])
+    } else {
+        fail .BadValue { name: "interactive_preset", reason: "unknown preset \"$name\" (expected ai-orb, play-pause, or heart-star)" }
+    }
+}

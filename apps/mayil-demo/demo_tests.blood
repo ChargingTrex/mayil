@@ -11,7 +11,7 @@ priv fn run_cli(line: str) -> str needs { std.sys.Fs } {
     }
 }
 
-test "renders Material glass + Dynamic Island compact and Cupertino liquid + expanded" {
+test "renders Material, Cupertino, Stripe, Shadcn, Fluent, and Brutalist" {
     provide { std.sys.MemFs } {
         let m = run_cli("render --platform material --surface glass --theme dark --island compact --island-style glass --ai thinking --t-ms 420 -o /m3.png")
         assert m.starts_with("wrote /m3.png (390x844,")
@@ -21,9 +21,25 @@ test "renders Material glass + Dynamic Island compact and Cupertino liquid + exp
         assert c.starts_with("wrote /cup.png (390x844,")
         assert std.sys.Fs.exists("/cup.png")?
 
-        let sem = run_cli("semantics --platform cupertino --island expanded --ai done")
+        let st = run_cli("render --platform stripe --surface solid --theme light --island compact --ai streaming -o /stripe.png")
+        assert st.starts_with("wrote /stripe.png (390x844,")
+        assert std.sys.Fs.exists("/stripe.png")?
+
+        let sh = run_cli("render --platform shadcn --surface solid --theme dark --island compact --ai thinking -o /shadcn.png")
+        assert sh.starts_with("wrote /shadcn.png (390x844,")
+        assert std.sys.Fs.exists("/shadcn.png")?
+
+        let fl = run_cli("render --platform fluent --surface glass --theme dark --island compact --ai verifying -o /fluent.png")
+        assert fl.starts_with("wrote /fluent.png (390x844,")
+        assert std.sys.Fs.exists("/fluent.png")?
+
+        let br = run_cli("render --platform brutalist --surface solid --theme light --island compact --ai tool -o /brutal.png")
+        assert br.starts_with("wrote /brutal.png (390x844,")
+        assert std.sys.Fs.exists("/brutal.png")?
+
+        let sem = run_cli("semantics --platform stripe --ai done")
+        assert sem.contains("stripe.metric_card")
         assert sem.contains("dynamic_island")
-        assert sem.contains("ai_status")
     }
 }
 
@@ -32,6 +48,10 @@ test "catalog, icons, and i18n JSON commands emit valid JSON" {
         let cat = run_cli("catalog --json --layer island")
         let _ = std.json.Value.parse(cat)?
         assert cat.contains("dynamic_island")
+
+        let svg_cat = run_cli("catalog --json --layer svg_studio")
+        let _ = std.json.Value.parse(svg_cat)?
+        assert svg_cat.contains("SvgDoc")
 
         let icons = run_cli("icons --json")
         let _ = std.json.Value.parse(icons)?
@@ -56,5 +76,37 @@ test "render-i18n and figma subcommands succeed in MemFs" {
         assert out.contains("wrote /fig.png")
         assert std.sys.Fs.exists("/gen.blood")?
         assert std.sys.Fs.exists("/fig.png")?
+    }
+}
+
+test "svg create, edit, morph, gif, and interactive subcommands succeed in MemFs" {
+    provide { std.sys.MemFs } {
+        let cr = run_cli("svg create ai-orb --size 80 -o /orb.svg --render /orb.png")
+        assert cr.contains("wrote /orb.svg")
+        assert cr.contains("wrote /orb.png")
+        assert std.sys.Fs.exists("/orb.svg")?
+
+        let ed = run_cli("svg edit /orb.svg --id core --fill #2dd4bf --rotate 30 --size 80 -o /orb2.svg --render /orb2.png")
+        assert ed.contains("wrote /orb2.svg")
+        assert ed.contains("wrote /orb2.png")
+
+        let mo = run_cli("svg morph play-pause --t 0.5 --size 80 -o /morph.svg --render /morph.png")
+        assert mo.contains("wrote /morph.svg")
+        assert mo.contains("wrote /morph.png")
+
+        let gf = run_cli("svg gif ai-orb --size 64 --fps 6 -o /orb.gif")
+        assert gf.contains("wrote /orb.gif")
+        let gbytes = std.sys.Fs.read_regular_bounded("/orb.gif", 1_000_000)?
+        assert gbytes.len() > 200
+        assert gbytes.byte(0) == 'G'
+        assert gbytes.byte(1) == 'I'
+        assert gbytes.byte(2) == 'F'
+        assert gbytes.byte(3) == '8'
+        assert gbytes.byte(4) == '9'
+        assert gbytes.byte(5) == 'a'
+
+        let ia = run_cli("svg interactive ai-orb --size 80 --hover 40,40 --click 40,40 -o /inter.svg --render /inter.png")
+        assert ia.contains("toggle_on:core")
+        assert ia.contains("wrote /inter.png")
     }
 }

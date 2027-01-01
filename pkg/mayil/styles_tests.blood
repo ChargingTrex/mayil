@@ -1,0 +1,87 @@
+/// Unit tests for Stripe, Shadcn, Fluent 2, and Neo-Brutalist palettes, widgets, and adaptive dispatch.
+namespace mayil
+
+priv fn st_diff_pixels(a: Canvas, b: Canvas) -> u64 {
+    let n = a.pixels.len()
+    let diffs: u64 = 0
+    for i in 0..n {
+        if a.pixels[i] != b.pixels[i] { diffs += 1 }
+    }
+    diffs
+}
+
+test "Stripe, Shadcn, Fluent, and Brutalist palettes enforce WCAG contrast" {
+    for hc in [false, true] {
+        let min_r = if hc { 7.0 } else { 4.5 }
+        for b in [Brightness.Light, Brightness.Dark] {
+            let sp = StripePalette.for_brightness(b, hc)
+            assert wcag_contrast(sp.on_blurple, sp.blurple) >= min_r
+            assert wcag_contrast(sp.ink, sp.surface) >= min_r
+            assert wcag_contrast(sp.ink_muted, sp.surface_muted) >= min_r
+            assert wcag_contrast(sp.positive, sp.positive_bg) >= min_r
+            assert wcag_contrast(sp.negative, sp.negative_bg) >= min_r
+
+            let sh = ShadcnPalette.for_brightness(b, hc)
+            assert wcag_contrast(sh.on_primary, sh.primary) >= min_r
+            assert wcag_contrast(sh.foreground, sh.bg) >= min_r
+            assert wcag_contrast(sh.muted_foreground, sh.muted) >= min_r
+
+            let fl = FluentPalette.for_brightness(b, hc)
+            assert wcag_contrast(fl.on_accent, fl.accent) >= min_r
+            assert wcag_contrast(fl.text, fl.surface) >= min_r
+            assert wcag_contrast(fl.text_secondary, fl.control_fill) >= min_r
+
+            let br = BrutalistPalette.for_brightness(b, hc)
+            assert wcag_contrast(br.on_accent, br.accent) >= min_r
+            assert wcag_contrast(br.ink, br.surface) >= min_r
+        }
+    }
+}
+
+test "Adaptive dispatch renders distinct pixels and semantic roles for all 6 platforms" {
+    let platforms: [Platform] = [.Material, .Cupertino, .Stripe, .Shadcn, .Fluent, .Brutalist]
+    let expected_cards: [str] = ["m3.card", "cupertino.card", "stripe.card", "shadcn.card", "fluent.card", "brutalist.card"]
+    let expected_btns: [str] = ["m3.button", "cupertino.button", "stripe.button", "shadcn.button", "fluent.button", "brutalist.button"]
+    let canvases: Vec<Canvas> = []
+
+    for i in 0..platforms.len() {
+        let c = Canvas.new(220u32, 140u32, Rgba.rgb(20u8, 22u8, 36u8)) catch { _ => { assert false; return } }
+        let ctx = MayilContext { platform: platforms[i], brightness: .Light, surface: .Solid }
+        let inner = draw_adaptive_card(mut c, ctx, Rect { x: 10, y: 10, w: 200u32, h: 120u32 }, "PAY", "SYSTEM")
+        draw_adaptive_button(mut c, inner, Rect { x: 24, y: 66, w: 120u32, h: 36u32 }, "SUBMIT", true)
+        assert c.semantics[0].role == expected_cards[i]
+        assert c.semantics[1].role == expected_btns[i]
+        canvases.push(c)
+    }
+
+    // Compare each new design system against Material & neighbors.
+    for i in 1..canvases.len() {
+        assert st_diff_pixels(canvases[0], canvases[i]) > 1000
+    }
+    assert st_diff_pixels(canvases[2], canvases[3]) > 1000
+    assert st_diff_pixels(canvases[3], canvases[4]) > 1000
+    assert st_diff_pixels(canvases[4], canvases[5]) > 1000
+}
+
+test "Stripe KPI metric card renders badge, sparkline, and semantic node" {
+    let c = Canvas.new(280u32, 140u32, Rgba.rgb(246u8, 249u8, 252u8)) catch { _ => { assert false; return } }
+    let ctx = MayilContext { platform: .Stripe, brightness: .Light, surface: .Solid }
+    draw_stripe_metric_card(
+        mut c,
+        ctx,
+        Rect { x: 16, y: 16, w: 248u32, h: 108u32 },
+        "MRR",
+        "$124.8K",
+        "+18.4%",
+        true,
+        [0.3f32, 0.45f32, 0.42f32, 0.65f32, 0.72f32, 0.90f32, 1.0f32],
+    )
+    let saw_metric = false
+    let saw_badge = false
+    for node in c.semantics {
+        if node.role == "stripe.metric_card" { saw_metric = true }
+        if node.role == "stripe.badge" { saw_badge = true }
+    }
+    assert saw_metric
+    assert saw_badge
+}

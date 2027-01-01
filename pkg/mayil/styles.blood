@@ -1,0 +1,1080 @@
+/// Four additional widely used UI design systems for `mayil`:
+/// **Stripe**, **Shadcn**, **Fluent 2**, and **Neo-Brutalist**.
+/// Every palette enforces WCAG 2.x contrast (>= 4.5 normal, >= 7.0 high contrast),
+/// honors `ReduceTransparency` and nested `glass_depth`, and records semantic nodes.
+namespace mayil
+
+// ---------------------------------------------------------------------------
+// Shared internal helpers
+// ---------------------------------------------------------------------------
+
+priv fn st_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn st_min_u32(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+priv fn st_max_u32(a: u32, b: u32) -> u32 {
+    if a > b { a } else { b }
+}
+
+priv fn st_min_ratio(ctx: MayilContext) -> f64 {
+    if ctx.a11y.high_contrast { 7.0 } else { 4.5 }
+}
+
+priv fn st_percent(v: f32) -> u32 {
+    let p = st_clamp_f32(v, 0.0f32, 1.0f32)
+    (p * 100.0f32 + 0.5f32).to_u32()
+}
+
+priv fn st_center_x(rect: Rect, text: str, scale: u32) -> i32 {
+    let tw = measure_text(text, scale)
+    if tw >= rect.w {
+        rect.x
+    } else {
+        rect.x + ((rect.w - tw) / 2u32).to_i32()
+    }
+}
+
+priv fn st_center_y(rect: Rect, scale: u32) -> i32 {
+    let th = 7u32 * scale
+    if th >= rect.h {
+        rect.y
+    } else {
+        rect.y + ((rect.h - th) / 2u32).to_i32()
+    }
+}
+
+priv fn st_draw_surface(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    radius: f32,
+    preset: GlassPreset,
+    accent: Rgba,
+    solid_fill: Rgba,
+) {
+    let spec = GlassSpec.from_preset(preset, ctx.brightness, accent)
+    draw_glass_surface(mut c, ctx, rect, radius, false, spec, solid_fill)
+}
+
+priv fn st_tune_fg(desired: Rgba, bg: Rgba, min_r: f64) -> Rgba {
+    ensure_contrast(desired, bg, min_r)
+}
+
+priv fn st_fill_gradient_h(mut c: Canvas, rect: Rect, left: Rgba, right: Rgba) {
+    if rect.w == 0u32 || rect.h == 0u32 { return }
+    let denom = if rect.w > 1u32 { (rect.w - 1u32).to_f32() } else { 1.0f32 }
+    for dx in 0..rect.w {
+        let t = dx.to_f32() / denom
+        let col = Rgba.lerp(left, right, t)
+        c.fill_rect(Rect { x: rect.x + dx.to_i32(), y: rect.y, w: 1u32, h: rect.h }, col)
+    }
+}
+
+// ===========================================================================
+// 1. STRIPE (Blurple, Slate ink, crisp 6px radius, fintech KPI cards)
+// ===========================================================================
+
+/// Color tokens for the Stripe fintech design system.
+@derive(Copy, Eq, Show)
+pub struct StripePalette {
+    pub blurple: Rgba
+    pub on_blurple: Rgba
+    pub bg: Rgba
+    pub surface: Rgba
+    pub surface_muted: Rgba
+    pub ink: Rgba
+    pub ink_muted: Rgba
+    pub border: Rgba
+    pub positive: Rgba
+    pub positive_bg: Rgba
+    pub negative: Rgba
+    pub negative_bg: Rgba
+    pub cyan: Rgba
+}
+
+/// Emphasis variants for Stripe buttons.
+@derive(Copy, Eq, Show)
+pub enum StripeButtonKind { Primary, Secondary, Ghost }
+
+/// Returns the WCAG-verified Stripe palette for `brightness` and `high_contrast`.
+pub fn StripePalette.for_brightness(brightness: Brightness, high_contrast: bool) -> StripePalette {
+    let min_r = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let blurple = if high_contrast {
+                Rgba.rgb(58u8, 46u8, 210u8)
+            } else {
+                Rgba.rgb(99u8, 91u8, 255u8)
+            }
+            let bg = Rgba.rgb(246u8, 249u8, 252u8)
+            let surface = WHITE
+            let surface_muted = Rgba.rgb(239u8, 243u8, 249u8)
+            let ink = ensure_contrast(Rgba.rgb(10u8, 37u8, 64u8), surface, min_r)
+            let ink_muted = ensure_contrast(Rgba.rgb(66u8, 84u8, 102u8), surface_muted, min_r)
+            let border = if high_contrast {
+                Rgba.rgb(40u8, 56u8, 76u8)
+            } else {
+                Rgba.rgb(214u8, 222u8, 232u8)
+            }
+            let positive_bg = Rgba.rgb(214u8, 247u8, 237u8)
+            let positive = ensure_contrast(Rgba.rgb(14u8, 118u8, 82u8), positive_bg, min_r)
+            let negative_bg = Rgba.rgb(254u8, 226u8, 226u8)
+            let negative = ensure_contrast(Rgba.rgb(185u8, 28u8, 28u8), negative_bg, min_r)
+            StripePalette {
+                blurple: blurple
+                on_blurple: ensure_contrast(WHITE, blurple, min_r)
+                bg: bg
+                surface: surface
+                surface_muted: surface_muted
+                ink: ink
+                ink_muted: ink_muted
+                border: border
+                positive: positive
+                positive_bg: positive_bg
+                negative: negative
+                negative_bg: negative_bg
+                cyan: Rgba.rgb(0u8, 212u8, 170u8)
+            }
+        }
+        .Dark => {
+            let blurple = if high_contrast {
+                Rgba.rgb(154u8, 148u8, 255u8)
+            } else {
+                Rgba.rgb(122u8, 115u8, 255u8)
+            }
+            let bg = Rgba.rgb(11u8, 18u8, 32u8)
+            let surface = Rgba.rgb(17u8, 24u8, 39u8)
+            let surface_muted = Rgba.rgb(28u8, 38u8, 58u8)
+            let ink = ensure_contrast(Rgba.rgb(246u8, 249u8, 252u8), surface, min_r)
+            let ink_muted = ensure_contrast(Rgba.rgb(173u8, 189u8, 204u8), surface_muted, min_r)
+            let border = if high_contrast {
+                Rgba.rgb(170u8, 186u8, 210u8)
+            } else {
+                Rgba.rgb(46u8, 58u8, 82u8)
+            }
+            let positive_bg = Rgba.rgb(12u8, 66u8, 54u8)
+            let positive = ensure_contrast(Rgba.rgb(52u8, 232u8, 184u8), positive_bg, min_r)
+            let negative_bg = Rgba.rgb(74u8, 24u8, 32u8)
+            let negative = ensure_contrast(Rgba.rgb(255u8, 152u8, 152u8), negative_bg, min_r)
+            StripePalette {
+                blurple: blurple
+                on_blurple: ensure_contrast(if high_contrast { BLACK } else { WHITE }, blurple, min_r)
+                bg: bg
+                surface: surface
+                surface_muted: surface_muted
+                ink: ink
+                ink_muted: ink_muted
+                border: border
+                positive: positive
+                positive_bg: positive_bg
+                negative: negative
+                negative_bg: negative_bg
+                cyan: Rgba.rgb(0u8, 212u8, 170u8)
+            }
+        }
+    }
+}
+
+/// Draws a Stripe-style pill badge (used for KPI deltas and status tags).
+pub fn draw_stripe_badge(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    text: str,
+    positive: bool,
+) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let bg = if positive { pal.positive_bg } else { pal.negative_bg }
+    let fg_pref = if positive { pal.positive } else { pal.negative }
+    let rad = (rect.h.to_f32() * 0.5f32)
+    c.fill_rounded_rect(rect, rad, false, bg)
+    if ctx.a11y.high_contrast {
+        c.stroke_rounded_rect(rect, rad, false, 1.0f32, fg_pref)
+    }
+    let fg = st_tune_fg(fg_pref, c.sample_region_avg(rect), st_min_ratio(ctx))
+    c.draw_text(st_center_x(rect, text, 1u32), st_center_y(rect, 1u32), text, 1u32, fg)
+    c.record_semantic("stripe.badge", text, if positive { "positive" } else { "negative" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Stripe-style button (Primary Blurple, Secondary bordered, Ghost).
+pub fn draw_stripe_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: StripeButtonKind,
+) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 6.0f32
+    let min_r = st_min_ratio(ctx)
+    match kind {
+        .Primary => {
+            if ctx.surface == .Glass && !ctx.a11y.reduce_transparency {
+                let spec = GlassSpec {
+                    blur_radius: 8u32
+                    tint: pal.blurple
+                    tint_opacity: 0.80f32
+                    saturation_boost: 1.32f32
+                    noise_grain: 0.015f32
+                    specular_border: true
+                    refraction: 0.0f32
+                }
+                draw_glass_surface(mut c, ctx, rect, r, false, spec, pal.blurple)
+            } else {
+                c.fill_rounded_rect(Rect { x: rect.x, y: rect.y + 2, w: rect.w, h: rect.h }, r, false, Rgba.with_alpha(pal.blurple, 70u8))
+                c.fill_rounded_rect(rect, r, false, pal.blurple)
+            }
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.5f32, pal.on_blurple)
+            }
+        }
+        .Secondary => {
+            st_draw_surface(mut c, ctx, rect, r, .Thin, pal.blurple, pal.surface)
+            c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.border)
+        }
+        .Ghost => {
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.border)
+            }
+        }
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let fg_pref = match kind {
+        .Primary => pal.on_blurple
+        .Secondary => pal.ink
+        .Ghost => pal.blurple
+    }
+    let fg = st_tune_fg(fg_pref, bg_avg, min_r)
+    c.draw_text(st_center_x(rect, label, 1u32), st_center_y(rect, 1u32), label, 1u32, fg)
+    let st = match kind { .Primary => "primary", .Secondary => "secondary", .Ghost => "ghost" }
+    c.record_semantic("stripe.button", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Stripe card with subtle top Blurple-to-Cyan accent line and slate hairline border.
+pub fn draw_stripe_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    if ctx.surface == .Solid || ctx.a11y.reduce_transparency {
+        c.fill_rounded_rect(Rect { x: rect.x, y: rect.y + 4, w: rect.w, h: rect.h }, r, false, Rgba.with_alpha(Rgba.rgb(10u8, 37u8, 64u8), 28u8))
+    }
+    st_draw_surface(mut c, ctx, rect, r, .Regular, pal.blurple, pal.surface)
+    // Signature top Stripe mesh accent bar.
+    if rect.w > 12u32 {
+        st_fill_gradient_h(mut c, Rect { x: rect.x + 6, y: rect.y + 1, w: rect.w - 12u32, h: 3u32 }, pal.blurple, pal.cyan)
+    }
+    c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.border)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 16, rect.y + 16, title, 2u32, st_tune_fg(pal.ink, bg_avg, min_r))
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 16, rect.y + 38, subtitle, 1u32, st_tune_fg(pal.ink_muted, bg_avg, min_r))
+    }
+    c.record_semantic("stripe.card", title, subtitle, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws a Stripe Dashboard KPI metric card with big figure, delta pill badge, and mini sparkline bars.
+pub fn draw_stripe_metric_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    value: str,
+    delta: str,
+    positive: bool,
+    sparkline: [f32],
+) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    if ctx.surface == .Solid || ctx.a11y.reduce_transparency {
+        c.fill_rounded_rect(Rect { x: rect.x, y: rect.y + 3, w: rect.w, h: rect.h }, r, false, Rgba.with_alpha(Rgba.rgb(10u8, 37u8, 64u8), 24u8))
+    }
+    st_draw_surface(mut c, ctx, rect, r, .Regular, pal.blurple, pal.surface)
+    if rect.w > 12u32 {
+        let right_col = if positive { pal.cyan } else { pal.negative }
+        st_fill_gradient_h(mut c, Rect { x: rect.x + 6, y: rect.y + 1, w: rect.w - 12u32, h: 3u32 }, pal.blurple, right_col)
+    }
+    c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.border)
+
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 14, rect.y + 14, title, 1u32, st_tune_fg(pal.ink_muted, bg_avg, min_r))
+    c.draw_text(rect.x + 14, rect.y + 30, value, 2u32, st_tune_fg(pal.ink, bg_avg, min_r))
+
+    if delta.len() > 0 {
+        let bw = measure_text(delta, 1u32) + 14u32
+        let bx = rect.x + rect.w.to_i32() - bw.to_i32() - 12
+        draw_stripe_badge(mut c, ctx.deeper_glass(), Rect { x: bx, y: rect.y + 12, w: bw, h: 20u32 }, delta, positive)
+    }
+
+    // Mini sparkline bars in the bottom region.
+    let n = sparkline.len()
+    if n > 0 && rect.h >= 72u32 && rect.w >= 48u32 {
+        let chart_x = rect.x + 14
+        let chart_w = rect.w - 28u32
+        let chart_h = st_min_u32(28u32, rect.h - 56u32)
+        let base_y = rect.y + rect.h.to_i32() - 10
+        let slot_w = chart_w / n.to_u32()
+        let bar_w = if slot_w > 3u32 { slot_w - 2u32 } else { 1u32 }
+        let max_v = 0.001f32
+        for v in sparkline {
+            if v > max_v { max_v = v }
+        }
+        let bar_col = if positive { pal.blurple } else { pal.negative }
+        for i in 0..n {
+            let norm = st_clamp_f32(sparkline[i] / max_v, 0.08f32, 1.0f32)
+            let bh = st_max_u32(2u32, (norm * chart_h.to_f32()).to_u32())
+            let bx = chart_x + (i.to_u32() * slot_w).to_i32()
+            let by = base_y - bh.to_i32()
+            let alpha = if i == n - 1 { 255u8 } else { 155u8 }
+            c.fill_rounded_rect(Rect { x: bx, y: by, w: bar_w, h: bh }, 2.0f32, false, Rgba.with_alpha(bar_col, alpha))
+        }
+    }
+    c.record_semantic("stripe.metric_card", title, "$value ($delta)", rect, ctx.glass_depth)
+}
+
+/// Draws a Stripe toggle switch.
+pub fn draw_stripe_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let track_w = 44u32
+    let track_h = 24u32
+    let ty = rect.y + (rect.h.to_i32() - track_h.to_i32()) / 2
+    let track = Rect { x: rect.x, y: ty, w: track_w, h: track_h }
+    let bg = if on { pal.blurple } else { pal.surface_muted }
+    c.fill_rounded_rect(track, 12.0f32, false, bg)
+    c.stroke_rounded_rect(track, 12.0f32, false, 1.0f32, if on { pal.blurple } else { pal.border })
+    let knob_x = if on { track.x + 22 } else { track.x + 3 }
+    c.fill_circle(knob_x.to_f32() + 9.0f32, track.y.to_f32() + 12.0f32, 8.5f32, WHITE)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.ink, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(track.x + track_w.to_i32() + 10, st_center_y(rect, 1u32), label, 1u32, fg)
+    }
+    c.record_semantic("stripe.switch", label, if on { "on" } else { "off" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Stripe horizontal slider.
+pub fn draw_stripe_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = st_clamp_f32(value, 0.0f32, 1.0f32)
+    let start_x = rect.x + 8
+    let track_w = if rect.w > 16u32 { rect.w - 16u32 } else { rect.w }
+    let mid_y = rect.y + rect.h.to_i32() / 2
+    let track = Rect { x: start_x, y: mid_y - 2, w: track_w, h: 4u32 }
+    c.fill_rounded_rect(track, 2.0f32, false, pal.border)
+    let fill_w = (track_w.to_f32() * v).to_u32()
+    if fill_w > 0u32 {
+        c.fill_rounded_rect(Rect { x: start_x, y: mid_y - 2, w: fill_w, h: 4u32 }, 2.0f32, false, pal.blurple)
+    }
+    let kx = start_x.to_f32() + track_w.to_f32() * v
+    c.fill_circle(kx, mid_y.to_f32(), 8.0f32, WHITE)
+    c.stroke_ring(kx, mid_y.to_f32(), 8.0f32, 2.0f32, 1.0f32, pal.blurple, pal.blurple)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.ink_muted, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(start_x, rect.y + 1, label, 1u32, fg)
+    }
+    c.record_semantic("stripe.slider", label, "${st_percent(v)}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Stripe text field with crisp slate border and Blurple focus ring.
+pub fn draw_stripe_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 6.0f32
+    if focused {
+        let halo = Rect { x: rect.x - 2, y: rect.y - 2, w: rect.w + 4u32, h: rect.h + 4u32 }
+        c.stroke_rounded_rect(halo, r + 2.0f32, false, 2.5f32, Rgba.with_alpha(pal.blurple, 96u8))
+    }
+    st_draw_surface(mut c, ctx, rect, r, .Thin, pal.blurple, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, if focused { 1.5f32 } else { 1.0f32 }, if focused { pal.blurple } else { pal.border })
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 12, rect.y + 6, label, 1u32, st_tune_fg(if focused { pal.blurple } else { pal.ink_muted }, bg_avg, min_r))
+    if value.len() > 0 {
+        c.draw_text(rect.x + 12, rect.y + 22, value, 1u32, st_tune_fg(pal.ink, bg_avg, min_r))
+    }
+    c.record_semantic("stripe.text_field", label, if focused { "focused:$value" } else { value }, rect, ctx.glass_depth)
+}
+
+/// Draws a Stripe bottom navigation bar with Blurple active underline pill.
+pub fn draw_stripe_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = StripePalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    st_draw_surface(mut c, ctx, rect, r, .Regular, pal.blurple, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.border)
+    let count = items.len()
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                let ind_w = st_min_u32(44u32, seg_w - 8u32)
+                let ix = sx + ((seg_w - ind_w) / 2u32).to_i32()
+                c.fill_rounded_rect(Rect { x: ix, y: rect.y + 3, w: ind_w, h: 3u32 }, 1.5f32, false, pal.blurple)
+            }
+            let fg = st_tune_fg(if is_active { pal.blurple } else { pal.ink_muted }, bg_avg, min_r)
+            c.draw_text(st_center_x(item_rect, items[i], 1u32), st_center_y(item_rect, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("stripe.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}
+
+// ===========================================================================
+// 2. SHADCN (Monochrome Zinc, crisp 8px radius, hairline border)
+// ===========================================================================
+
+/// Color tokens for the Shadcn UI monochrome Zinc design system.
+@derive(Copy, Eq, Show)
+pub struct ShadcnPalette {
+    pub bg: Rgba
+    pub surface: Rgba
+    pub muted: Rgba
+    pub primary: Rgba
+    pub on_primary: Rgba
+    pub foreground: Rgba
+    pub muted_foreground: Rgba
+    pub border: Rgba
+    pub ring: Rgba
+}
+
+/// Emphasis variants for Shadcn buttons.
+@derive(Copy, Eq, Show)
+pub enum ShadcnButtonKind { Default, Secondary, Outline, Ghost }
+
+/// Returns the WCAG-verified Shadcn Zinc palette for `brightness` and `high_contrast`.
+pub fn ShadcnPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> ShadcnPalette {
+    let min_r = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let bg = WHITE
+            let muted = Rgba.rgb(244u8, 244u8, 245u8)
+            let primary = Rgba.rgb(24u8, 24u8, 27u8)
+            ShadcnPalette {
+                bg: bg
+                surface: WHITE
+                muted: muted
+                primary: primary
+                on_primary: ensure_contrast(Rgba.rgb(250u8, 250u8, 250u8), primary, min_r)
+                foreground: ensure_contrast(Rgba.rgb(9u8, 9u8, 11u8), bg, min_r)
+                muted_foreground: ensure_contrast(Rgba.rgb(82u8, 82u8, 91u8), muted, min_r)
+                border: if high_contrast { Rgba.rgb(24u8, 24u8, 27u8) } else { Rgba.rgb(228u8, 228u8, 231u8) }
+                ring: Rgba.rgb(24u8, 24u8, 27u8)
+            }
+        }
+        .Dark => {
+            let bg = Rgba.rgb(9u8, 9u8, 11u8)
+            let muted = Rgba.rgb(39u8, 39u8, 42u8)
+            let primary = Rgba.rgb(250u8, 250u8, 250u8)
+            ShadcnPalette {
+                bg: bg
+                surface: Rgba.rgb(15u8, 15u8, 18u8)
+                muted: muted
+                primary: primary
+                on_primary: ensure_contrast(Rgba.rgb(24u8, 24u8, 27u8), primary, min_r)
+                foreground: ensure_contrast(Rgba.rgb(250u8, 250u8, 250u8), bg, min_r)
+                muted_foreground: ensure_contrast(Rgba.rgb(180u8, 180u8, 188u8), muted, min_r)
+                border: if high_contrast { Rgba.rgb(212u8, 212u8, 216u8) } else { Rgba.rgb(52u8, 52u8, 58u8) }
+                ring: Rgba.rgb(212u8, 212u8, 216u8)
+            }
+        }
+    }
+}
+
+/// Draws a Shadcn pill badge.
+pub fn draw_shadcn_badge(mut c: Canvas, ctx: MayilContext, rect: Rect, text: str, solid: bool) {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let rad = 6.0f32
+    let bg = if solid { pal.primary } else { pal.muted }
+    c.fill_rounded_rect(rect, rad, false, bg)
+    if !solid {
+        c.stroke_rounded_rect(rect, rad, false, 1.0f32, pal.border)
+    }
+    let fg_pref = if solid { pal.on_primary } else { pal.foreground }
+    let fg = st_tune_fg(fg_pref, c.sample_region_avg(rect), st_min_ratio(ctx))
+    c.draw_text(st_center_x(rect, text, 1u32), st_center_y(rect, 1u32), text, 1u32, fg)
+    c.record_semantic("shadcn.badge", text, if solid { "solid" } else { "secondary" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Shadcn button (Default, Secondary, Outline, Ghost).
+pub fn draw_shadcn_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: ShadcnButtonKind,
+) {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    match kind {
+        .Default => {
+            c.fill_rounded_rect(rect, r, false, pal.primary)
+        }
+        .Secondary => {
+            st_draw_surface(mut c, ctx, rect, r, .Thin, pal.border, pal.muted)
+        }
+        .Outline => {
+            st_draw_surface(mut c, ctx, rect, r, .UltraThin, pal.border, pal.surface)
+            c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.border)
+        }
+        .Ghost => {
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.border)
+            }
+        }
+    }
+    let fg_pref = match kind {
+        .Default => pal.on_primary
+        _ => pal.foreground
+    }
+    let fg = st_tune_fg(fg_pref, c.sample_region_avg(rect), st_min_ratio(ctx))
+    c.draw_text(st_center_x(rect, label, 1u32), st_center_y(rect, 1u32), label, 1u32, fg)
+    let st = match kind { .Default => "default", .Secondary => "secondary", .Outline => "outline", .Ghost => "ghost" }
+    c.record_semantic("shadcn.button", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Shadcn Zinc card with hairline border and crisp hierarchy.
+pub fn draw_shadcn_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 10.0f32
+    st_draw_surface(mut c, ctx, rect, r, .Regular, pal.border, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.border)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 16, rect.y + 16, title, 2u32, st_tune_fg(pal.foreground, bg_avg, min_r))
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 16, rect.y + 38, subtitle, 1u32, st_tune_fg(pal.muted_foreground, bg_avg, min_r))
+    }
+    c.record_semantic("shadcn.card", title, subtitle, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws a Shadcn toggle switch.
+pub fn draw_shadcn_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let track_w = 42u32
+    let track_h = 24u32
+    let ty = rect.y + (rect.h.to_i32() - track_h.to_i32()) / 2
+    let track = Rect { x: rect.x, y: ty, w: track_w, h: track_h }
+    c.fill_rounded_rect(track, 12.0f32, false, if on { pal.primary } else { pal.muted })
+    c.stroke_rounded_rect(track, 12.0f32, false, 1.0f32, pal.border)
+    let kx = if on { track.x + 21 } else { track.x + 3 }
+    let knob = if on { pal.on_primary } else { pal.foreground }
+    c.fill_circle(kx.to_f32() + 9.0f32, track.y.to_f32() + 12.0f32, 8.5f32, knob)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.foreground, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(track.x + track_w.to_i32() + 10, st_center_y(rect, 1u32), label, 1u32, fg)
+    }
+    c.record_semantic("shadcn.switch", label, if on { "on" } else { "off" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Shadcn slider.
+pub fn draw_shadcn_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = st_clamp_f32(value, 0.0f32, 1.0f32)
+    let start_x = rect.x + 8
+    let track_w = if rect.w > 16u32 { rect.w - 16u32 } else { rect.w }
+    let mid_y = rect.y + rect.h.to_i32() / 2
+    c.fill_rounded_rect(Rect { x: start_x, y: mid_y - 3, w: track_w, h: 6u32 }, 3.0f32, false, pal.muted)
+    let fill_w = (track_w.to_f32() * v).to_u32()
+    if fill_w > 0u32 {
+        c.fill_rounded_rect(Rect { x: start_x, y: mid_y - 3, w: fill_w, h: 6u32 }, 3.0f32, false, pal.primary)
+    }
+    let kx = start_x.to_f32() + track_w.to_f32() * v
+    c.fill_circle(kx, mid_y.to_f32(), 8.0f32, pal.bg)
+    c.stroke_ring(kx, mid_y.to_f32(), 8.0f32, 2.0f32, 1.0f32, pal.primary, pal.primary)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.muted_foreground, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(start_x, rect.y + 1, label, 1u32, fg)
+    }
+    c.record_semantic("shadcn.slider", label, "${st_percent(v)}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Shadcn text field with monochrome ring focus.
+pub fn draw_shadcn_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    st_draw_surface(mut c, ctx, rect, r, .UltraThin, pal.border, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, if focused { 2.0f32 } else { 1.0f32 }, if focused { pal.ring } else { pal.border })
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 12, rect.y + 6, label, 1u32, st_tune_fg(pal.muted_foreground, bg_avg, min_r))
+    if value.len() > 0 {
+        c.draw_text(rect.x + 12, rect.y + 22, value, 1u32, st_tune_fg(pal.foreground, bg_avg, min_r))
+    }
+    c.record_semantic("shadcn.text_field", label, if focused { "focused:$value" } else { value }, rect, ctx.glass_depth)
+}
+
+/// Draws a Shadcn bottom navigation bar with monochrome active pill.
+pub fn draw_shadcn_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = ShadcnPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 10.0f32
+    st_draw_surface(mut c, ctx, rect, r, .Regular, pal.border, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.border)
+    let count = items.len()
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                let pill = Rect { x: sx + 6, y: rect.y + 10, w: seg_w - 12u32, h: rect.h - 20u32 }
+                c.fill_rounded_rect(pill, 6.0f32, false, pal.muted)
+            }
+            let bg_avg = c.sample_region_avg(item_rect)
+            let fg = st_tune_fg(if is_active { pal.foreground } else { pal.muted_foreground }, bg_avg, st_min_ratio(ctx))
+            c.draw_text(st_center_x(item_rect, items[i], 1u32), st_center_y(item_rect, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("shadcn.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}
+
+// ===========================================================================
+// 3. FLUENT 2 (Windows 11 Mica/Acrylic, Fluent Blue, bottom focus underline)
+// ===========================================================================
+
+/// Color tokens for Microsoft Fluent 2 (Windows 11) design language.
+@derive(Copy, Eq, Show)
+pub struct FluentPalette {
+    pub accent: Rgba
+    pub on_accent: Rgba
+    pub bg: Rgba
+    pub surface: Rgba
+    pub control_fill: Rgba
+    pub text: Rgba
+    pub text_secondary: Rgba
+    pub stroke: Rgba
+}
+
+/// Emphasis variants for Fluent 2 buttons.
+@derive(Copy, Eq, Show)
+pub enum FluentButtonKind { Accent, Standard, Subtle }
+
+/// Returns the WCAG-verified Fluent 2 palette for `brightness` and `high_contrast`.
+pub fn FluentPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> FluentPalette {
+    let min_r = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let accent = if high_contrast { Rgba.rgb(0u8, 78u8, 152u8) } else { Rgba.rgb(0u8, 120u8, 212u8) }
+            let bg = Rgba.rgb(243u8, 243u8, 243u8)
+            let surface = Rgba.rgb(252u8, 252u8, 252u8)
+            let control_fill = Rgba.rgb(245u8, 245u8, 245u8)
+            FluentPalette {
+                accent: accent
+                on_accent: ensure_contrast(WHITE, accent, min_r)
+                bg: bg
+                surface: surface
+                control_fill: control_fill
+                text: ensure_contrast(Rgba.rgb(26u8, 26u8, 26u8), surface, min_r)
+                text_secondary: ensure_contrast(Rgba.rgb(86u8, 86u8, 92u8), control_fill, min_r)
+                stroke: if high_contrast { Rgba.rgb(24u8, 24u8, 24u8) } else { Rgba.rgb(209u8, 209u8, 209u8) }
+            }
+        }
+        .Dark => {
+            let accent = if high_contrast { Rgba.rgb(120u8, 214u8, 255u8) } else { Rgba.rgb(76u8, 194u8, 255u8) }
+            let bg = Rgba.rgb(32u8, 32u8, 32u8)
+            let surface = Rgba.rgb(44u8, 44u8, 48u8)
+            let control_fill = Rgba.rgb(54u8, 54u8, 60u8)
+            FluentPalette {
+                accent: accent
+                on_accent: ensure_contrast(BLACK, accent, min_r)
+                bg: bg
+                surface: surface
+                control_fill: control_fill
+                text: ensure_contrast(WHITE, surface, min_r)
+                text_secondary: ensure_contrast(Rgba.rgb(198u8, 198u8, 206u8), control_fill, min_r)
+                stroke: if high_contrast { WHITE } else { Rgba.rgb(82u8, 82u8, 90u8) }
+            }
+        }
+    }
+}
+
+/// Draws a Fluent 2 button (Accent, Standard, Subtle).
+pub fn draw_fluent_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: FluentButtonKind,
+) {
+    let pal = FluentPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 6.0f32
+    match kind {
+        .Accent => {
+            c.fill_rounded_rect(rect, r, false, pal.accent)
+            // Fluent bottom bevel line.
+            if rect.w > 8u32 {
+                c.fill_rect(Rect { x: rect.x + 4, y: rect.y + rect.h.to_i32() - 2, w: rect.w - 8u32, h: 1u32 }, Rgba.with_alpha(BLACK, 64u8))
+            }
+        }
+        .Standard => {
+            st_draw_surface(mut c, ctx, rect, r, .Thin, pal.accent, pal.control_fill)
+            c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.stroke)
+        }
+        .Subtle => {
+            if ctx.a11y.high_contrast {
+                c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.stroke)
+            }
+        }
+    }
+    let fg_pref = match kind {
+        .Accent => pal.on_accent
+        _ => pal.text
+    }
+    let fg = st_tune_fg(fg_pref, c.sample_region_avg(rect), st_min_ratio(ctx))
+    c.draw_text(st_center_x(rect, label, 1u32), st_center_y(rect, 1u32), label, 1u32, fg)
+    let st = match kind { .Accent => "accent", .Standard => "standard", .Subtle => "subtle" }
+    c.record_semantic("fluent.button", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Fluent 2 Acrylic/Mica card returning `ctx.deeper_glass()`.
+pub fn draw_fluent_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = FluentPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    st_draw_surface(mut c, ctx, rect, r, .Regular, pal.accent, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, if ctx.a11y.high_contrast { 1.5f32 } else { 1.0f32 }, pal.stroke)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 16, rect.y + 16, title, 2u32, st_tune_fg(pal.text, bg_avg, min_r))
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 16, rect.y + 38, subtitle, 1u32, st_tune_fg(pal.text_secondary, bg_avg, min_r))
+    }
+    c.record_semantic("fluent.card", title, subtitle, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws a Fluent 2 toggle switch.
+pub fn draw_fluent_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = FluentPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let track_w = 44u32
+    let track_h = 22u32
+    let ty = rect.y + (rect.h.to_i32() - track_h.to_i32()) / 2
+    let track = Rect { x: rect.x, y: ty, w: track_w, h: track_h }
+    if on {
+        c.fill_rounded_rect(track, 11.0f32, false, pal.accent)
+    } else {
+        c.fill_rounded_rect(track, 11.0f32, false, pal.control_fill)
+        c.stroke_rounded_rect(track, 11.0f32, false, 1.0f32, pal.stroke)
+    }
+    let kx = if on { track.x + 25 } else { track.x + 5 }
+    let knob = if on { pal.on_accent } else { pal.text_secondary }
+    c.fill_circle(kx.to_f32() + 6.0f32, track.y.to_f32() + 11.0f32, 6.5f32, knob)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.text, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(track.x + track_w.to_i32() + 10, st_center_y(rect, 1u32), label, 1u32, fg)
+    }
+    c.record_semantic("fluent.switch", label, if on { "on" } else { "off" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Fluent 2 horizontal slider.
+pub fn draw_fluent_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = FluentPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = st_clamp_f32(value, 0.0f32, 1.0f32)
+    let start_x = rect.x + 8
+    let track_w = if rect.w > 16u32 { rect.w - 16u32 } else { rect.w }
+    let mid_y = rect.y + rect.h.to_i32() / 2
+    c.fill_rounded_rect(Rect { x: start_x, y: mid_y - 2, w: track_w, h: 4u32 }, 2.0f32, false, pal.stroke)
+    let fill_w = (track_w.to_f32() * v).to_u32()
+    if fill_w > 0u32 {
+        c.fill_rounded_rect(Rect { x: start_x, y: mid_y - 2, w: fill_w, h: 4u32 }, 2.0f32, false, pal.accent)
+    }
+    let kx = start_x.to_f32() + track_w.to_f32() * v
+    c.fill_circle(kx, mid_y.to_f32(), 9.0f32, pal.surface)
+    c.fill_circle(kx, mid_y.to_f32(), 5.0f32, pal.accent)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.text_secondary, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(start_x, rect.y + 1, label, 1u32, fg)
+    }
+    c.record_semantic("fluent.slider", label, "${st_percent(v)}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Fluent 2 text field with signature 2px bottom accent focus underline.
+pub fn draw_fluent_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = FluentPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 6.0f32
+    st_draw_surface(mut c, ctx, rect, r, .Thin, pal.accent, pal.control_fill)
+    c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.stroke)
+    if focused && rect.w > 8u32 {
+        c.fill_rect(Rect { x: rect.x + 2, y: rect.y + rect.h.to_i32() - 3, w: rect.w - 4u32, h: 3u32 }, pal.accent)
+    }
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 12, rect.y + 6, label, 1u32, st_tune_fg(if focused { pal.accent } else { pal.text_secondary }, bg_avg, min_r))
+    if value.len() > 0 {
+        c.draw_text(rect.x + 12, rect.y + 22, value, 1u32, st_tune_fg(pal.text, bg_avg, min_r))
+    }
+    c.record_semantic("fluent.text_field", label, if focused { "focused:$value" } else { value }, rect, ctx.glass_depth)
+}
+
+/// Draws a Fluent 2 Acrylic bottom navigation bar with thin accent pill indicator.
+pub fn draw_fluent_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = FluentPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 8.0f32
+    st_draw_surface(mut c, ctx, rect, r, .Thin, pal.accent, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, 1.0f32, pal.stroke)
+    let count = items.len()
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                let ind_w = st_min_u32(28u32, seg_w - 8u32)
+                let ix = sx + ((seg_w - ind_w) / 2u32).to_i32()
+                c.fill_rounded_rect(Rect { x: ix, y: rect.y + rect.h.to_i32() - 8, w: ind_w, h: 3u32 }, 1.5f32, false, pal.accent)
+            }
+            let fg = st_tune_fg(if is_active { pal.accent } else { pal.text_secondary }, bg_avg, min_r)
+            c.draw_text(st_center_x(item_rect, items[i], 1u32), st_center_y(item_rect, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("fluent.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}
+
+// ===========================================================================
+// 4. NEO-BRUTALIST (Sharp corners, bold 2.5px border, hard +4,+4 offset shadow)
+// ===========================================================================
+
+/// Color tokens for the Neo-Brutalist design system.
+@derive(Copy, Eq, Show)
+pub struct BrutalistPalette {
+    pub bg: Rgba
+    pub surface: Rgba
+    pub accent: Rgba
+    pub on_accent: Rgba
+    pub ink: Rgba
+    pub border: Rgba
+    pub shadow: Rgba
+}
+
+/// Emphasis variants for Neo-Brutalist buttons.
+@derive(Copy, Eq, Show)
+pub enum BrutalistButtonKind { Primary, Secondary }
+
+/// Returns the WCAG-verified Neo-Brutalist palette for `brightness` and `high_contrast`.
+pub fn BrutalistPalette.for_brightness(brightness: Brightness, high_contrast: bool) -> BrutalistPalette {
+    let min_r = if high_contrast { 7.0 } else { 4.5 }
+    match brightness {
+        .Light => {
+            let accent = Rgba.rgb(255u8, 229u8, 0u8)
+            let surface = WHITE
+            BrutalistPalette {
+                bg: Rgba.rgb(255u8, 250u8, 235u8)
+                surface: surface
+                accent: accent
+                on_accent: ensure_contrast(BLACK, accent, min_r)
+                ink: ensure_contrast(BLACK, surface, min_r)
+                border: BLACK
+                shadow: BLACK
+            }
+        }
+        .Dark => {
+            let accent = Rgba.rgb(92u8, 242u8, 168u8)
+            let surface = Rgba.rgb(22u8, 22u8, 28u8)
+            BrutalistPalette {
+                bg: Rgba.rgb(12u8, 12u8, 16u8)
+                surface: surface
+                accent: accent
+                on_accent: ensure_contrast(BLACK, accent, min_r)
+                ink: ensure_contrast(Rgba.rgb(250u8, 250u8, 245u8), surface, min_r)
+                border: Rgba.rgb(250u8, 250u8, 245u8)
+                shadow: Rgba.rgb(250u8, 250u8, 245u8)
+            }
+        }
+    }
+}
+
+/// Draws a Neo-Brutalist button with sharp corners, thick border, and hard offset shadow.
+pub fn draw_brutalist_button(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    kind: BrutalistButtonKind,
+) {
+    let pal = BrutalistPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 2.0f32
+    // Hard +4,+4 offset shadow.
+    c.fill_rounded_rect(Rect { x: rect.x + 4, y: rect.y + 4, w: rect.w, h: rect.h }, r, false, pal.shadow)
+    let bg = match kind {
+        .Primary => pal.accent
+        .Secondary => pal.surface
+    }
+    c.fill_rounded_rect(rect, r, false, bg)
+    c.stroke_rounded_rect(rect, r, false, 2.5f32, pal.border)
+    let fg_pref = match kind {
+        .Primary => pal.on_accent
+        .Secondary => pal.ink
+    }
+    let fg = st_tune_fg(fg_pref, c.sample_region_avg(rect), st_min_ratio(ctx))
+    c.draw_text(st_center_x(rect, label, 1u32), st_center_y(rect, 1u32), label, 1u32, fg)
+    let st = match kind { .Primary => "primary", .Secondary => "secondary" }
+    c.record_semantic("brutalist.button", label, st, rect, ctx.glass_depth)
+}
+
+/// Draws a Neo-Brutalist card with bold 2.5px border and solid +4,+4 offset shadow.
+pub fn draw_brutalist_card(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    title: str,
+    subtitle: str,
+) -> MayilContext {
+    let pal = BrutalistPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let r = 2.0f32
+    c.fill_rounded_rect(Rect { x: rect.x + 4, y: rect.y + 4, w: rect.w, h: rect.h }, r, false, pal.shadow)
+    st_draw_surface(mut c, ctx, rect, r, .Thick, pal.accent, pal.surface)
+    c.stroke_rounded_rect(rect, r, false, 2.5f32, pal.border)
+    let bg_avg = c.sample_region_avg(rect)
+    let min_r = st_min_ratio(ctx)
+    c.draw_text(rect.x + 16, rect.y + 16, title, 2u32, st_tune_fg(pal.ink, bg_avg, min_r))
+    if subtitle.len() > 0 {
+        c.draw_text(rect.x + 16, rect.y + 38, subtitle, 1u32, st_tune_fg(pal.ink, bg_avg, min_r))
+    }
+    c.record_semantic("brutalist.card", title, subtitle, rect, ctx.glass_depth)
+    ctx.deeper_glass()
+}
+
+/// Draws a Neo-Brutalist rectangular toggle switch.
+pub fn draw_brutalist_switch(mut c: Canvas, ctx: MayilContext, rect: Rect, on: bool, label: str) {
+    let pal = BrutalistPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let track_w = 46u32
+    let track_h = 26u32
+    let ty = rect.y + (rect.h.to_i32() - track_h.to_i32()) / 2
+    let track = Rect { x: rect.x, y: ty, w: track_w, h: track_h }
+    c.fill_rect(Rect { x: track.x + 3, y: track.y + 3, w: track_w, h: track_h }, pal.shadow)
+    c.fill_rect(track, if on { pal.accent } else { pal.surface })
+    c.stroke_rounded_rect(track, 0.0f32, false, 2.5f32, pal.border)
+    let kx = if on { track.x + 24 } else { track.x + 4 }
+    let knob = Rect { x: kx, y: track.y + 4, w: 18u32, h: 18u32 }
+    c.fill_rect(knob, pal.border)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.ink, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(track.x + track_w.to_i32() + 12, st_center_y(rect, 1u32), label, 1u32, fg)
+    }
+    c.record_semantic("brutalist.switch", label, if on { "on" } else { "off" }, rect, ctx.glass_depth)
+}
+
+/// Draws a Neo-Brutalist slider with square bordered thumb.
+pub fn draw_brutalist_slider(mut c: Canvas, ctx: MayilContext, rect: Rect, value: f32, label: str) {
+    let pal = BrutalistPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    let v = st_clamp_f32(value, 0.0f32, 1.0f32)
+    let start_x = rect.x + 8
+    let track_w = if rect.w > 16u32 { rect.w - 16u32 } else { rect.w }
+    let mid_y = rect.y + rect.h.to_i32() / 2
+    let track = Rect { x: start_x, y: mid_y - 5, w: track_w, h: 10u32 }
+    c.fill_rect(track, pal.surface)
+    let fill_w = (track_w.to_f32() * v).to_u32()
+    if fill_w > 0u32 {
+        c.fill_rect(Rect { x: start_x, y: mid_y - 5, w: fill_w, h: 10u32 }, pal.accent)
+    }
+    c.stroke_rounded_rect(track, 0.0f32, false, 2.0f32, pal.border)
+    let kx = start_x + (track_w.to_f32() * v).to_i32() - 8
+    let knob = Rect { x: kx, y: mid_y - 9, w: 16u32, h: 18u32 }
+    c.fill_rect(Rect { x: knob.x + 2, y: knob.y + 2, w: knob.w, h: knob.h }, pal.shadow)
+    c.fill_rect(knob, pal.surface)
+    c.stroke_rounded_rect(knob, 0.0f32, false, 2.0f32, pal.border)
+    if label.len() > 0 {
+        let fg = st_tune_fg(pal.ink, c.sample_region_avg(rect), st_min_ratio(ctx))
+        c.draw_text(start_x, rect.y + 1, label, 1u32, fg)
+    }
+    c.record_semantic("brutalist.slider", label, "${st_percent(v)}%", rect, ctx.glass_depth)
+}
+
+/// Draws a Neo-Brutalist bordered text field with hard offset shadow.
+pub fn draw_brutalist_text_field(
+    mut c: Canvas,
+    ctx: MayilContext,
+    rect: Rect,
+    label: str,
+    value: str,
+    focused: bool,
+) {
+    let pal = BrutalistPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(Rect { x: rect.x + 4, y: rect.y + 4, w: rect.w, h: rect.h }, pal.shadow)
+    c.fill_rect(rect, if focused { pal.accent } else { pal.surface })
+    c.stroke_rounded_rect(rect, 0.0f32, false, 2.5f32, pal.border)
+    let fg_pref = if focused { pal.on_accent } else { pal.ink }
+    let fg = st_tune_fg(fg_pref, c.sample_region_avg(rect), st_min_ratio(ctx))
+    c.draw_text(rect.x + 12, rect.y + 6, label, 1u32, fg)
+    if value.len() > 0 {
+        c.draw_text(rect.x + 12, rect.y + 22, value, 1u32, fg)
+    }
+    c.record_semantic("brutalist.text_field", label, if focused { "focused:$value" } else { value }, rect, ctx.glass_depth)
+}
+
+/// Draws a Neo-Brutalist bottom navigation bar with bold active block.
+pub fn draw_brutalist_nav_bar(mut c: Canvas, ctx: MayilContext, rect: Rect, items: [str], active: u64) {
+    let pal = BrutalistPalette.for_brightness(ctx.brightness, ctx.a11y.high_contrast)
+    c.fill_rect(Rect { x: rect.x + 4, y: rect.y + 4, w: rect.w, h: rect.h }, pal.shadow)
+    c.fill_rect(rect, pal.surface)
+    c.stroke_rounded_rect(rect, 0.0f32, false, 2.5f32, pal.border)
+    let count = items.len()
+    if count > 0 {
+        let seg_w = rect.w / count.to_u32()
+        for i in 0..count {
+            let sx = rect.x + (i.to_u32() * seg_w).to_i32()
+            let item_rect = Rect { x: sx, y: rect.y, w: seg_w, h: rect.h }
+            let is_active = i == active
+            if is_active {
+                c.fill_rect(Rect { x: sx + 3, y: rect.y + 3, w: seg_w - 6u32, h: rect.h - 6u32 }, pal.accent)
+                c.stroke_rounded_rect(Rect { x: sx + 3, y: rect.y + 3, w: seg_w - 6u32, h: rect.h - 6u32 }, 0.0f32, false, 2.0f32, pal.border)
+            }
+            let fg_pref = if is_active { pal.on_accent } else { pal.ink }
+            let fg = st_tune_fg(fg_pref, c.sample_region_avg(item_rect), st_min_ratio(ctx))
+            c.draw_text(st_center_x(item_rect, items[i], 1u32), st_center_y(item_rect, 1u32), items[i], 1u32, fg)
+        }
+    }
+    let active_label = if count > 0 && active < count { items[active] } else { "" }
+    c.record_semantic("brutalist.nav_bar", active_label, "active=$active", rect, ctx.glass_depth)
+}

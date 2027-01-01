@@ -1,0 +1,112 @@
+/// Unit tests for SVG Studio (create, parse, edit, transform baking, morphing,
+/// interactive hit-testing/toggle states) and pure-Blood GIF89a round-trip encoding.
+namespace mayil
+
+priv fn frame_diffs(a: MediaFrame, b: MediaFrame) -> u64 {
+    let n = if a.pixels.len() < b.pixels.len() { a.pixels.len() } else { b.pixels.len() }
+    let d: u64 = 0
+    for i in 0..n {
+        if a.pixels[i] != b.pixels[i] { d += 1 }
+    }
+    d
+}
+
+test "SVG Studio create -> to_svg -> parse round-trip preserves elements" {
+    let doc = SvgDoc.new(120u32, 120u32, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    doc.add_rect("card", 10.0f32, 20.0f32, 80.0f32, 50.0f32, 8.0f32, SvgStyle { fill: .Some(Rgba.rgb(99u8, 91u8, 255u8)) })
+    doc.add_circle("dot", 90.0f32, 30.0f32, 12.0f32, SvgStyle { fill: .Some(Rgba.rgb(45u8, 212u8, 191u8)) })
+    doc.add_star("spark", 60.0f32, 80.0f32, 20.0f32, 8.0f32, 4u32, -90.0f32, SvgStyle { fill: .Some(WHITE) })
+
+    let xml = doc.to_svg()
+    assert xml.contains("<rect id=\"card\"")
+    assert xml.contains("<circle id=\"dot\"")
+    assert xml.contains("<polygon id=\"spark\"")
+
+    let parsed = SvgDoc.parse(xml) catch { e => { assert false; return } }
+    assert parsed.width == 120u32
+    assert parsed.height == 120u32
+    assert parsed.elems.len() == 3
+    assert parsed.find_index("card") is .Some(_)
+    assert parsed.find_index("dot") is .Some(_)
+    assert parsed.find_index("spark") is .Some(_)
+}
+
+test "SVG Studio edit, recolor, remove, and baked rotation alter rendered pixels" {
+    let base = SvgDoc.new(96u32, 96u32, .Some(Rgba.rgb(11u8, 14u8, 26u8)))
+    base.add_rect("box", 20.0f32, 34.0f32, 56.0f32, 28.0f32, 2.0f32, SvgStyle { fill: .Some(Rgba.rgb(99u8, 91u8, 255u8)) })
+    let f_base = base.render(96u32, 96u32) catch { _ => { assert false; return } }
+
+    let rotated = SvgDoc.clone_doc(base)
+    assert rotated.rotate("box", 45.0f32, 48.0f32, 48.0f32)
+    let f_rot = rotated.render(96u32, 96u32) catch { _ => { assert false; return } }
+    assert frame_diffs(f_base, f_rot) > 200
+
+    let recolored = SvgDoc.clone_doc(base)
+    assert recolored.recolor_all(Rgba.rgb(99u8, 91u8, 255u8), Rgba.rgb(45u8, 212u8, 191u8)) == 1u32
+    let f_col = recolored.render(96u32, 96u32) catch { _ => { assert false; return } }
+    assert frame_diffs(f_base, f_col) > 200
+
+    assert recolored.remove("box")
+    assert recolored.elems.len() == 0
+}
+
+test "SVG morphing blends matching & mixed shapes and honors reduce_motion" {
+    let tl = preset_morph_ai_orb(96u32, Rgba.rgb(99u8, 91u8, 255u8), Rgba.rgb(45u8, 212u8, 191u8))
+    assert tl.total_duration_ms() == 2100
+
+    let f0 = tl.frame_at(0, 96u32, 96u32, false) catch { _ => { assert false; return } }
+    let f_mid = tl.frame_at(350, 96u32, 96u32, false) catch { _ => { assert false; return } }
+    let f_spark = tl.frame_at(700, 96u32, 96u32, false) catch { _ => { assert false; return } }
+    let f_rm = tl.frame_at(700, 96u32, 96u32, true) catch { _ => { assert false; return } }
+
+    assert frame_diffs(f0, f_mid) > 100
+    assert frame_diffs(f0, f_spark) > 300
+    assert frame_diffs(f0, f_rm) == 0
+}
+
+test "Interactive SVG hit-tests, toggles, morphs, and records semantics" {
+    let isvg = preset_interactive_svg("ai-orb", 120u32) catch { _ => { assert false; return } }
+    let idle = isvg.render(120u32, 120u32, 0, false) catch { _ => { assert false; return } }
+
+    // Outside hit misses
+    assert isvg.on_pointer_move(2.0f32, 2.0f32) is .None
+    // Center hit hits "core"
+    assert isvg.on_pointer_move(60.0f32, 60.0f32) is .Some("core")
+    let hovered = isvg.render(120u32, 120u32, 0, false) catch { _ => { assert false; return } }
+    assert frame_diffs(idle, hovered) > 100
+
+    assert isvg.on_pointer_down(60.0f32, 60.0f32) is .Some("core")
+    assert isvg.on_pointer_up(60.0f32, 60.0f32, 100) is .Some("core")
+    assert isvg.is_toggled("core")
+
+    let active = isvg.render(120u32, 120u32, 500, false) catch { _ => { assert false; return } }
+    assert frame_diffs(idle, active) > 500
+
+    let c = Canvas.new(120u32, 120u32, BLACK) catch { _ => { assert false; return } }
+    let ctx = MayilContext { clock_ms: 500 }
+    draw_interactive_svg(mut c, ctx, Rect { x: 0, y: 0, w: 120u32, h: 120u32 }, isvg, "orb")
+    assert c.semantics.len() == 1
+    assert c.semantics[0].role == "interactive_svg"
+}
+
+test "SVG timeline encodes to valid animated GIF89a and decodes cleanly" {
+    let tl = preset_morph_ai_orb(64u32, Rgba.rgb(99u8, 91u8, 255u8), Rgba.rgb(45u8, 212u8, 191u8))
+    let gif_bytes = svg_timeline_to_gif(tl, 64u32, 64u32, 6u32, 0u16) catch {
+        _ => { assert false; return }
+    }
+    assert gif_bytes.len() > 200
+    assert gif_bytes[0] == 'G'
+    assert gif_bytes[1] == 'I'
+    assert gif_bytes[2] == 'F'
+    assert gif_bytes[3] == '8'
+    assert gif_bytes[4] == '9'
+    assert gif_bytes[5] == 'a'
+
+    let decoded = MayilGif.decode(gif_bytes.view_of()) catch {
+        _ => { assert false; return }
+    }
+    assert decoded.width == 64u32
+    assert decoded.height == 64u32
+    assert decoded.frames.len() >= 4
+    assert frame_diffs(decoded.frames[0], decoded.frames[decoded.frames.len() / 2]) > 50
+}

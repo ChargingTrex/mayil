@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>mayil — Pure-Blood UI Library (M3 · Cupertino · Liquid Glass · Dynamic Island)</title>
-  <meta name="description" content="Interactive element catalog, 24 SVG icons, multilingual compatibility matrix, live rendered phone previews, and Figma-to-Blood showcase for mayil." />
+  <title>mayil — Pure-Blood UI Library (6 Design Systems · SVG Studio · GIF89a · Dynamic Island)</title>
+  <meta name="description" content="Interactive element catalog, 6 UI design systems (Material 3, Cupertino, Stripe, Shadcn, Fluent 2, Neo-Brutalist), pure-Blood SVG Studio & animated GIF89a morphs, 24 SVG icons, multilingual matrix, and Figma-to-Blood codegen." />
   <style>
     :root {
       --bg: #0b0e1a;
-      --bg-elev: rgba(20, 26, 46, 0.72);
-      --bg-card: rgba(24, 31, 56, 0.65);
+      --bg-elev: rgba(20, 26, 46, 0.74);
+      --bg-card: rgba(24, 31, 56, 0.68);
       --border: rgba(148, 163, 255, 0.18);
-      --border-strong: rgba(94, 234, 212, 0.42);
+      --border-strong: rgba(94, 234, 212, 0.44);
       --text: #eef2ff;
       --muted: #94a3b8;
       --accent: #2dd4bf;
       --accent-2: #818cf8;
       --accent-3: #f472b6;
-      --code-bg: rgba(7, 10, 22, 0.85);
+      --code-bg: rgba(7, 10, 22, 0.88);
       --pill-bg: rgba(129, 140, 248, 0.16);
       --shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
     }
     html[data-theme="light"] {
       --bg: #f4f6fc;
-      --bg-elev: rgba(255, 255, 255, 0.82);
-      --bg-card: rgba(255, 255, 255, 0.78);
+      --bg-elev: rgba(255, 255, 255, 0.84);
+      --bg-card: rgba(255, 255, 255, 0.82);
       --border: rgba(15, 23, 42, 0.12);
       --border-strong: rgba(13, 148, 136, 0.45);
       --text: #0f172a;
@@ -86,7 +86,7 @@
       color: #06101c; border-color: transparent;
     }
     html[data-theme="light"] .btn-primary { color: #ffffff; }
-    .hero { padding: 56px 0 36px; text-align: center; }
+    .hero { padding: 54px 0 32px; text-align: center; }
     .badge-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
     .badge {
       font-size: 0.78rem; font-weight: 600; padding: 4px 12px; border-radius: 999px;
@@ -97,7 +97,7 @@
       background: linear-gradient(120deg, var(--accent), var(--accent-2), var(--accent-3));
       -webkit-background-clip: text; background-clip: text; color: transparent;
     }
-    .subtitle { max-width: 720px; margin: 0 auto 26px; color: var(--muted); font-size: 1.08rem; }
+    .subtitle { max-width: 760px; margin: 0 auto 26px; color: var(--muted); font-size: 1.06rem; }
     .cta-row { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
     .stats {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -124,6 +124,42 @@
     }
     .phone-card h3 { margin: 0; font-size: 0.98rem; }
     .phone-card p { margin: 0; font-size: 0.82rem; color: var(--muted); }
+    .gif-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;
+    }
+    .gif-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px;
+      padding: 16px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center;
+      box-shadow: var(--shadow);
+    }
+    .gif-card img {
+      width: 160px; height: 160px; border-radius: 16px; border: 1px solid var(--border); background: #0b0e1a;
+    }
+    .playground {
+      display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 22px; padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    @media (max-width: 820px) { .playground { grid-template-columns: 1fr; } }
+    .pg-stage {
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+    }
+    .pg-svg-wrap {
+      width: 260px; height: 260px; border-radius: 20px;
+      background: radial-gradient(circle at 30% 25%, rgba(99, 91, 255, 0.2), rgba(11, 14, 26, 0.98));
+      border: 1px solid var(--border-strong);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; user-select: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .pg-svg-wrap:hover { box-shadow: 0 0 28px rgba(45, 212, 191, 0.25); }
+    .pg-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .pg-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; color: var(--muted); }
+    .pg-field select, .pg-field input[type="range"], .pg-field input[type="color"] {
+      background: var(--code-bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 6px 8px; font-size: 0.88rem;
+    }
+    .pg-field input[type="color"] { height: 34px; padding: 2px; width: 100%; cursor: pointer; }
     .controls {
       display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px;
     }
@@ -203,9 +239,10 @@
 <body>
   <header>
     <div class="container nav">
-      <div class="brand"><span class="brand-dot"></span><span>mayil</span><span style="color:var(--muted);font-weight:500;font-size:0.9rem;">மயில்</span></div>
+      <div class="brand"><span class="brand-dot"></span><span>mayil</span><span style="color:var(--muted);font-weight:500;font-size:0.9rem;">மயில் v0.2.0</span></div>
       <nav class="nav-links">
-        <a href="#previews">Previews</a>
+        <a href="#previews">Design Systems</a>
+        <a href="#svg-studio">SVG Studio &amp; GIFs</a>
         <a href="#elements">Elements</a>
         <a href="#icons">Icons</a>
         <a href="#i18n">Languages</a>
@@ -221,33 +258,35 @@
       <div class="badge-row">
         <span class="badge">Pure Blood 0.0.26</span>
         <span class="badge">caps: [] · Zero FFI</span>
-        <span class="badge">Material 3 + Cupertino</span>
+        <span class="badge">6 Design Systems</span>
+        <span class="badge">SVG Studio + GIF89a</span>
         <span class="badge">Liquid Glass + Dynamic Island</span>
         <span class="badge">Figma → Code</span>
       </div>
-      <h1><span class="grad">mayil</span> UI Library</h1>
+      <h1><span class="grad">mayil</span> UI Library &amp; SVG Studio</h1>
       <p class="subtitle">
-        A pure-Blood, zero-FFI UI toolkit with Material 3, Cupertino, Glassmorphic / Liquid Glass surfaces,
-        customizable Dynamic Island building blocks, embedded SVG/GIF/micro-video &amp; AI chat indicators,
-        multilingual text layout, 24 SVG icons, and Figma-to-Blood codegen.
+        A pure-Blood, zero-FFI UI toolkit with <strong>Material 3, Cupertino, Stripe, Shadcn, Fluent 2, and Neo-Brutalist</strong> design systems,
+        a full <strong>SVG editor, morpher &amp; interactive hit-tester</strong>, pure-Blood <strong>animated GIF89a encoding</strong>,
+        Dynamic Island building blocks, Glassmorphic / Liquid Glass surfaces, 24 SVG icons, multilingual support, and Figma-to-Blood codegen.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/ChargingTrex/mayil" target="_blank" rel="noreferrer">View on GitHub</a>
+        <a class="btn" href="#svg-studio">Try SVG Playground</a>
         <a class="btn" href="./catalog.json" target="_blank">catalog.json</a>
         <a class="btn" href="./icons.json" target="_blank">icons.json</a>
         <a class="btn" href="./i18n.json" target="_blank">i18n.json</a>
       </div>
       <div class="stats">
-        <div class="stat"><b id="statElements">61</b><span>Cataloged Elements</span></div>
+        <div class="stat"><b>6</b><span>Design Systems</span></div>
+        <div class="stat"><b id="statElements">75</b><span>Cataloged Elements</span></div>
         <div class="stat"><b id="statIcons">24</b><span>Pure-Blood SVG Icons</span></div>
-        <div class="stat"><b>7</b><span>Composable Layers</span></div>
-        <div class="stat"><b>29/29</b><span>Tests Passing</span></div>
-        <div class="stat"><b>1.1 MiB</b><span>Release CLI Binary</span></div>
+        <div class="stat"><b>38/38</b><span>Tests Passing</span></div>
+        <div class="stat"><b>1.3 MiB</b><span>Release CLI Binary</span></div>
       </div>
     </section>
 
     <section id="previews">
-      <h2>Live Pure-Blood Renders</h2>
+      <h2>6 Design Systems + Multilingual &amp; Figma Renders</h2>
       <p class="section-lead">Every PNG below was rendered headlessly by <code>mayil-demo</code> inside Blood 0.0.26 — zero browser, zero OS window, zero FFI.</p>
       <div class="preview-grid">
         <div class="phone-card">
@@ -257,8 +296,28 @@
         </div>
         <div class="phone-card">
           <img src="./previews/cupertino-light-liquid.png" alt="Cupertino Light Liquid Glass + Expanded Dynamic Island" loading="lazy" />
-          <h3>Cupertino · Light Liquid Glass</h3>
+          <h3>Cupertino · Light Liquid</h3>
           <p>Continuous squircles, Expanded Dynamic Island with sparkline/waveform, 4-tab Cupertino bottom bar.</p>
+        </div>
+        <div class="phone-card">
+          <img src="./previews/stripe-light.png" alt="Stripe Light Dashboard" loading="lazy" />
+          <h3>Stripe · Light Dashboard</h3>
+          <p>Signature Blurple, KPI metric card (<code>$124.8K</code>, <code>+18.4%</code>), mini sparkline, delta badges &amp; focus ring.</p>
+        </div>
+        <div class="phone-card">
+          <img src="./previews/shadcn-dark.png" alt="Shadcn Dark Zinc" loading="lazy" />
+          <h3>Shadcn · Dark Zinc</h3>
+          <p>Monochrome Zinc tokens, crisp 8px radius, hairline borders, inverted primary CTA &amp; badges.</p>
+        </div>
+        <div class="phone-card">
+          <img src="./previews/fluent-glass.png" alt="Fluent 2 Dark Acrylic" loading="lazy" />
+          <h3>Fluent 2 · Dark Acrylic</h3>
+          <p>Windows 11 Mica/Acrylic translucent glass surfaces, Fluent Blue accents &amp; bottom focus underline.</p>
+        </div>
+        <div class="phone-card">
+          <img src="./previews/brutalist-light.png" alt="Neo-Brutalist Light" loading="lazy" />
+          <h3>Neo-Brutalist · Light</h3>
+          <p>Sharp corners, bold 2.5px ink borders, solid <code>+4,+4</code> offset shadows &amp; OLED Dynamic Island.</p>
         </div>
         <div class="phone-card">
           <img src="./previews/multilingual-i18n.png" alt="Multilingual Tamil, Japanese, Russian, Chinese showcase" loading="lazy" />
@@ -267,8 +326,85 @@
         </div>
         <div class="phone-card">
           <img src="./previews/figma-rendered.png" alt="Rendered directly from Figma REST API JSON" loading="lazy" />
-          <h3>Figma JSON → Direct Render</h3>
+          <h3>Figma JSON → Render</h3>
           <p>Rendered straight from <code>examples/sample_figma.json</code> via <code>mayil-demo figma --render</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="svg-studio">
+      <h2>Pure-Blood SVG Studio, Morphing GIFs &amp; Interactive Playground</h2>
+      <p class="section-lead">Author, parse, edit, transform-bake, morph, hit-test, and export looping <strong>GIF89a</strong> animations directly from pure Blood (<code>pkg/mayil/svg_studio.blood</code> &amp; <code>pkg/mayil/gif_encode.blood</code>).</p>
+
+      <div class="gif-grid">
+        <div class="gif-card">
+          <img src="./previews/morph-ai-orb.gif" alt="AI Orb to Sparkle to Hexagon pure-Blood GIF" />
+          <strong>AI Orb → Sparkle → Hexagon</strong>
+          <pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif ai-orb --size 160 --fps 15 -o morph-ai-orb.gif</pre>
+        </div>
+        <div class="gif-card">
+          <img src="./previews/morph-play-pause.gif" alt="Play to Pause pure-Blood GIF" />
+          <strong>Play ↔ Pause</strong>
+          <pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif play-pause --size 160 --fps 15 -o morph-play-pause.gif</pre>
+        </div>
+        <div class="gif-card">
+          <img src="./previews/morph-heart-star.gif" alt="Diamond to Star to Pulse pure-Blood GIF" />
+          <strong>Diamond → Star → Pulse</strong>
+          <pre class="sig" style="width:100%;font-size:0.74rem;">mayil-demo svg gif heart-star --size 160 --fps 15 -o morph-heart-star.gif</pre>
+        </div>
+      </div>
+
+      <div class="playground">
+        <div class="pg-stage">
+          <div class="pg-svg-wrap" id="pgStage" title="Hover or click to morph interactively!">
+            <svg id="pgSvg" width="220" height="220" viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">
+              <circle id="pgHalo" cx="110" cy="110" r="78" fill="#635bff" fill-opacity="0.18" />
+              <polygon id="pgShape" points="" fill="#635bff" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <small style="color:var(--muted);">Hover to tilt · Click to toggle morph</small>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+            <button class="btn btn-primary" id="pgToggleAnim" type="button">Animate Morph</button>
+            <button class="btn" id="pgCopyCode" type="button">Copy Blood Code</button>
+          </div>
+        </div>
+        <div>
+          <div class="pg-controls">
+            <label class="pg-field">Base Shape
+              <select id="pgShapeA">
+                <option value="circle" selected>Circle</option>
+                <option value="square">Square</option>
+                <option value="sparkle">4-Point Sparkle</option>
+                <option value="star5">5-Point Star</option>
+                <option value="hex">Hexagon</option>
+              </select>
+            </label>
+            <label class="pg-field">Morph Target
+              <select id="pgShapeB">
+                <option value="sparkle" selected>4-Point Sparkle</option>
+                <option value="star5">5-Point Star</option>
+                <option value="hex">Hexagon</option>
+                <option value="square">Square</option>
+                <option value="circle">Circle</option>
+              </select>
+            </label>
+            <label class="pg-field">Fill Color
+              <input id="pgFill" type="color" value="#635bff" />
+            </label>
+            <label class="pg-field">Stroke Color
+              <input id="pgStroke" type="color" value="#2dd4bf" />
+            </label>
+            <label class="pg-field">Morph t: <span id="pgTVal">0%</span>
+              <input id="pgT" type="range" min="0" max="100" value="0" />
+            </label>
+            <label class="pg-field">Rotation: <span id="pgRotVal">0°</span>
+              <input id="pgRot" type="range" min="-180" max="180" value="0" />
+            </label>
+            <label class="pg-field">Scale: <span id="pgScaleVal">1.00×</span>
+              <input id="pgScale" type="range" min="60" max="140" value="100" />
+            </label>
+          </div>
+          <pre class="sig" id="pgBloodCode" style="max-height:220px;"></pre>
         </div>
       </div>
     </section>
@@ -277,7 +413,7 @@
       <h2>Interactive Element Catalog</h2>
       <p class="section-lead">Powered directly by <a href="./catalog.json"><code>docs/catalog.json</code></a> — generated by <code>mayil-demo catalog --json</code> for humans and AI coding agents.</p>
       <div class="controls">
-        <input id="catalogSearch" type="search" placeholder="Search widgets, blocks, presets, functions (e.g. island, glass, switch, figma)..." />
+        <input id="catalogSearch" type="search" placeholder="Search widgets, styles, svg, gif, island, glass, figma..." />
         <div id="layerChips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
       </div>
       <div id="catalogGrid" class="catalog-grid"></div>
@@ -333,29 +469,35 @@
 
     <section id="agents">
       <h2>AI Agent Quickstart &amp; Built-in Skill</h2>
-      <p class="section-lead"><code>mayil</code> ships a structured skill at <code>skills/mayil/SKILL.md</code> plus 4 reference docs so coding agents can inspect and compose UI without guessing APIs.</p>
+      <p class="section-lead"><code>mayil</code> ships a structured skill at <code>skills/mayil/SKILL.md</code> plus 6 reference docs so coding agents can inspect, design, morph SVGs, and compose UI without guessing APIs.</p>
       <div class="panel">
         <pre class="sig"># Install as a Blood package
-blood pkg add --name=mayil https://github.com/ChargingTrex/mayil --tag=v0.1.0
+blood pkg add --name=mayil https://github.com/ChargingTrex/mayil --tag=v0.2.0
+
+# Render any of the 6 design systems
+mayil-demo render --platform stripe --surface solid --theme light --island compact --ai streaming -o stripe.png
+mayil-demo render --platform shadcn --surface solid --theme dark --island compact --ai thinking -o shadcn.png
+mayil-demo render --platform fluent --surface glass --theme dark --island compact --ai verifying -o fluent.png
+mayil-demo render --platform brutalist --surface solid --theme light --island compact --island-style oled --ai tool -o brutal.png
+
+# SVG Studio: create, edit, morph, export animated GIF89a &amp; test interactions
+mayil-demo svg create ai-orb --size 160 -o orb.svg --render orb.png
+mayil-demo svg edit orb.svg --id core --fill "#2dd4bf" --rotate 45 -o orb2.svg --render orb2.png
+mayil-demo svg morph play-pause --t 0.5 --size 160 -o mid.svg --render mid.png
+mayil-demo svg gif ai-orb --size 160 --fps 15 -o morph-ai-orb.gif
+mayil-demo svg interactive ai-orb --size 160 --hover 80,80 --click 80,80 -o active.svg --render active.png
 
 # Discover every element, icon, and script capability as JSON
 mayil-demo catalog --json
-mayil-demo catalog --json --layer island
 mayil-demo icons --json
-mayil-demo i18n --json
-
-# Convert Figma JSON to Blood code + preview PNG
-mayil-demo figma examples/sample_figma.json --platform cupertino --surface glass --theme dark --fn render_ai_screen --out-code screen.blood --render preview.png
-
-# Inspect accessibility / semantic tree
-mayil-demo semantics --platform cupertino --island expanded --ai tool --t-ms 850</pre>
+mayil-demo i18n --json</pre>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="container">
-      <strong>mayil</strong> (மயில்) · MIT License · Pure Blood <code>0.0.26</code> (pre-alpha) · Zero FFI ·
+      <strong>mayil</strong> (மயில்) v0.2.0 · MIT License · Pure Blood <code>0.0.26</code> (pre-alpha) · Zero FFI ·
       <a href="https://github.com/ChargingTrex/mayil">GitHub</a>
     </div>
   </footer>
@@ -383,6 +525,129 @@ mayil-demo semantics --platform cupertino --island expanded --ai tool --t-ms 850
       renderIcons();
     });
 
+    // --- Interactive SVG Studio Playground ---
+    const SAMPLES = 48;
+    const CX = 110, CY = 110, R = 66;
+    function hexToRgb(h) {
+      return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+    }
+    function buildRing(kind) {
+      const pts = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        const ang = -Math.PI / 2 + (i / SAMPLES) * Math.PI * 2;
+        if (kind === "circle") {
+          pts.push([CX + Math.cos(ang) * R, CY + Math.sin(ang) * R]);
+        } else if (kind === "square") {
+          const c = Math.cos(ang), s = Math.sin(ang);
+          const m = Math.max(Math.abs(c), Math.abs(s));
+          pts.push([CX + (c / m) * (R * 0.92), CY + (s / m) * (R * 0.92)]);
+        } else if (kind === "hex") {
+          const sides = 6;
+          const step = (Math.PI * 2) / sides;
+          const rel = ((ang + Math.PI / 2) % step + step) % step;
+          const rr = (R * Math.cos(step / 2)) / Math.cos(rel - step / 2);
+          pts.push([CX + Math.cos(ang) * rr, CY + Math.sin(ang) * rr]);
+        } else {
+          const n = kind === "sparkle" ? 4 : 5;
+          const outer = R * 1.12, inner = kind === "sparkle" ? R * 0.36 : R * 0.48;
+          const seg = (i / SAMPLES) * (n * 2);
+          const idx = Math.floor(seg), f = seg - idx;
+          const a0 = -Math.PI / 2 + (idx / (n * 2)) * Math.PI * 2;
+          const a1 = -Math.PI / 2 + (((idx + 1) % (n * 2)) / (n * 2)) * Math.PI * 2;
+          const r0 = idx % 2 === 0 ? outer : inner;
+          const r1 = idx % 2 === 0 ? inner : outer;
+          pts.push([
+            CX + Math.cos(a0) * r0 * (1 - f) + Math.cos(a1) * r1 * f,
+            CY + Math.sin(a0) * r0 * (1 - f) + Math.sin(a1) * r1 * f,
+          ]);
+        }
+      }
+      return pts;
+    }
+
+    let pgHovered = false;
+    let pgToggled = false;
+    let pgAnimating = false;
+    let pgRaf = 0;
+
+    function bloodShapeExpr(kind) {
+      if (kind === "circle") return `a.add_circle("core", 80.0f32, 80.0f32, 48.0f32, style)`
+      if (kind === "square") return `a.add_rect("core", 36.0f32, 36.0f32, 88.0f32, 88.0f32, 6.0f32, style)`
+      if (kind === "hex") return `a.add_regular_polygon("core", 80.0f32, 80.0f32, 52.0f32, 6u32, -90.0f32, style)`
+      if (kind === "sparkle") return `a.add_star("core", 80.0f32, 80.0f32, 56.0f32, 18.0f32, 4u32, -90.0f32, style)`
+      return `a.add_star("core", 80.0f32, 80.0f32, 56.0f32, 24.0f32, 5u32, -90.0f32, style)`
+    }
+
+    function updatePlayground() {
+      const aKind = $("pgShapeA").value;
+      const bKind = $("pgShapeB").value;
+      const t = parseInt($("pgT").value, 10) / 100;
+      const rot = parseInt($("pgRot").value, 10) + (pgHovered ? 12 : 0);
+      const scale = (parseInt($("pgScale").value, 10) / 100) * (pgHovered ? 1.07 : 1.0);
+      const fill = $("pgFill").value;
+      const stroke = $("pgStroke").value;
+
+      $("pgTVal").textContent = Math.round(t * 100) + "%";
+      $("pgRotVal").textContent = parseInt($("pgRot").value, 10) + "°";
+      $("pgScaleVal").textContent = (parseInt($("pgScale").value, 10) / 100).toFixed(2) + "×";
+
+      const ra = buildRing(aKind), rb = buildRing(bKind);
+      const pts = ra.map((p, i) => [p[0] + (rb[i][0] - p[0]) * t, p[1] + (rb[i][1] - p[1]) * t]);
+      const shape = $("pgShape");
+      shape.setAttribute("points", pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+      shape.setAttribute("fill", fill);
+      shape.setAttribute("stroke", stroke);
+      shape.setAttribute("transform", `translate(${CX} ${CY}) rotate(${rot}) scale(${scale.toFixed(2)}) translate(${-CX} ${-CY})`);
+      $("pgHalo").setAttribute("fill", fill);
+
+      const [fr, fg, fb] = hexToRgb(fill);
+      const [sr, sg, sb] = hexToRgb(stroke);
+      const code = [
+        `let style = mayil.SvgStyle {`,
+        `    fill: .Some(mayil.Rgba.rgb(${fr}u8, ${fg}u8, ${fb}u8))`,
+        `    stroke: .Some(mayil.Rgba.rgb(${sr}u8, ${sg}u8, ${sb}u8))`,
+        `    stroke_width: 3.0f32`,
+        `}`,
+        `let a = mayil.SvgDoc.new(160u32, 160u32, .Some(mayil.Rgba.rgb(11u8, 14u8, 26u8)))`,
+        `${bloodShapeExpr(aKind)}`,
+        `let b = mayil.SvgDoc.new(160u32, 160u32, .Some(mayil.Rgba.rgb(11u8, 14u8, 26u8)))`,
+        `${bloodShapeExpr(bKind).replace("a.", "b.")}`,
+        `let _ = a.rotate("core", ${parseInt($("pgRot").value, 10).toFixed(1)}f32, 80.0f32, 80.0f32)`,
+        `let _ = a.scale("core", ${(parseInt($("pgScale").value, 10)/100).toFixed(2)}f32, ${(parseInt($("pgScale").value, 10)/100).toFixed(2)}f32)`,
+        `let morphed = mayil.morph_doc(a, b, ${t.toFixed(2)}f32, .EaseInOut)`,
+        `let gif = mayil.svg_timeline_to_gif(mayil.SvgTimeline { frames: [a, b], durations_ms: [700u32, 700u32], easing: .EaseInOut, loop_anim: true }, 160u32, 160u32, 15u32, 0u16)?`,
+      ].join("\n");
+      $("pgBloodCode").textContent = code;
+      $("pgCopyCode").onclick = () => copyText(code, "Copied Blood SVG Studio snippet");
+    }
+
+    ["pgShapeA", "pgShapeB", "pgFill", "pgStroke", "pgT", "pgRot", "pgScale"].forEach((id) => {
+      $(id).addEventListener("input", updatePlayground);
+    });
+    $("pgStage").addEventListener("mouseenter", () => { pgHovered = true; updatePlayground(); });
+    $("pgStage").addEventListener("mouseleave", () => { pgHovered = false; updatePlayground(); });
+    $("pgStage").addEventListener("click", () => {
+      pgToggled = !pgToggled;
+      $("pgT").value = pgToggled ? "100" : "0";
+      updatePlayground();
+    });
+    $("pgToggleAnim").addEventListener("click", () => {
+      pgAnimating = !pgAnimating;
+      $("pgToggleAnim").textContent = pgAnimating ? "Pause Morph" : "Animate Morph";
+      const start = performance.now();
+      function tick(now) {
+        if (!pgAnimating) return;
+        const phase = (Math.sin((now - start) / 650) + 1) * 0.5;
+        $("pgT").value = String(Math.round(phase * 100));
+        updatePlayground();
+        pgRaf = requestAnimationFrame(tick);
+      }
+      if (pgAnimating) pgRaf = requestAnimationFrame(tick);
+      else cancelAnimationFrame(pgRaf);
+    });
+    updatePlayground();
+
+    // --- Catalog, Icons, I18n, Figma ---
     let allItems = [];
     let activeLayer = "all";
     let allIcons = [];
@@ -446,9 +711,7 @@ mayil-demo semantics --platform cupertino --island expanded --ai tool --t-ms 850
           .replace(/height="24"/g, `height="${size}"`);
         card.innerHTML = `<div class="icon-preview">${tinted}</div><span>${icon.name}</span><small>${icon.category}</small>`;
         card.onclick = () => {
-          const r = parseInt(tint.slice(1, 3), 16);
-          const g = parseInt(tint.slice(3, 5), 16);
-          const b = parseInt(tint.slice(5, 7), 16);
+          const [r, g, b] = hexToRgb(tint);
           copyText(`mayil.render_icon("${icon.name}", ${size}u32, .Some(mayil.Rgba.rgb(${r}u8, ${g}u8, ${b}u8)))?`, `Copied ${icon.name}`);
         };
         grid.appendChild(card);

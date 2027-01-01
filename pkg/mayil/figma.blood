@@ -424,6 +424,10 @@ priv fn platform_expr(p: Platform) -> str {
     match p {
         .Material => "mayil.Platform.Material"
         .Cupertino => "mayil.Platform.Cupertino"
+        .Stripe => "mayil.Platform.Stripe"
+        .Shadcn => "mayil.Platform.Shadcn"
+        .Fluent => "mayil.Platform.Fluent"
+        .Brutalist => "mayil.Platform.Brutalist"
     }
 }
 
